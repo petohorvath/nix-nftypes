@@ -17,7 +17,8 @@
       # so they run as the `integration-<suite>` entries of ../tests.
       nix-unit = {
         package = pkgs.nix-unit;
-        inputs = removeAttrs inputs [ "self" ];
+        inputs = builtins.intersectAttrs (import ../flake.nix).inputs inputs;
+        allowNetwork = true;
         enableSystemAgnostic = false;
         tests.unit = import ../tests/unit { inherit (inputs) nixpkgs; };
       };
