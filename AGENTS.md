@@ -27,14 +27,8 @@ nix run github:petohorvath/nixos-project-policy/v0.6 -- test . --nixpkgs locked 
 
 ## Agent skills
 
-### Issue tracker
+Shared agent workflow conventions live in `../meta/docs/agents/` in the devnix-labs workspace (`issue-tracker.md`, `triage-labels.md`, `domain.md`). Repository-specific settings:
 
-Issues live in GitHub Issues (`petohorvath/nix-nftypes`), managed with `gh`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five default triage labels, each named after its role. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
+- **Issue tracker**: GitHub Issues for `petohorvath/nix-nftypes`; PRs as a request surface: no.
+- **Triage labels**: the five default triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
+- **Domain docs**: single-context layout with root `GLOSSARY.md` and `docs/adr/`.
