@@ -516,6 +516,17 @@ let
           );
           expected = results (_: _: true);
         };
+      # nft's JSON names the field `parameter-problem` and its text
+      # `param-problem`; a Raw attrset may hold either.
+      testAcceptsBothIcmpv6ParameterProblemSpellings =
+        rendersAll [ "param-problem" "parameter-problem" ]
+          (field: {
+            payload = {
+              protocol = "icmpv6";
+              inherit field;
+            };
+          })
+          (_: "icmpv6 param-problem");
       testAcceptsEveryCtDirection = rendersAll nftlib.enums.ctDirection (dir: {
         ct = {
           inherit dir;
