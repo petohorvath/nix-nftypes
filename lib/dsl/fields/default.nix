@@ -1,6 +1,7 @@
 /*
-  Aggregator of pre-built expression field trees. Imports each protocol/group
-  file and merges them under one namespace. Users write e.g.:
+  Aggregator of pre-built expression field trees: the payload fields of
+  ./payload.nix, and the leaves of each expression with a key. Users write
+  e.g.:
     inherit (nftlib.dsl.fields) ct ip meta tcp;
     eq tcp.dport 22
     eq ip.saddr "10.0.0.1"
@@ -13,25 +14,30 @@
   constructor that takes its refinement, and `dsl.expr.ct`, `rt`, and
   `osf` throw without one, pointing to the leaf.
 */
-{ lib }:
+{ enums, lib }:
 
 let
+  inherit (import ../../schema/expression-keys.nix { inherit lib; }) leafKeysByTag;
+
   payloadFields = import ./payload.nix { inherit lib; };
-  meta = import ./meta.nix { inherit lib; };
-  ct = import ./ct.nix { inherit lib; };
-  rt = import ./rt.nix { inherit lib; };
-  socket = import ./socket.nix { inherit lib; };
-  osf = import ./osf.nix { inherit lib; };
-  tunnel = import ./tunnel.nix { inherit lib; };
+
+  # The leaves of the expression `tag`, one for each of `keys`:
+  #   fields.meta.mark == { meta = { key = "mark"; }; }
+  keyLeaves =
+    tag: keys:
+    lib.genAttrs keys (key: {
+      ${tag} = { inherit key; };
+    });
 in
 payloadFields
-// {
-  inherit
-    ct
-    meta
-    osf
-    rt
-    socket
-    tunnel
-    ;
+// lib.mapAttrs keyLeaves {
+  # The keys nft loads without a refinement, but the aliases, such as
+  # `ibriport` for `ibrname`, which name a key that has a leaf.
+  inherit (leafKeysByTag) ct meta osf;
+
+  rt = enums.rtKey;
+  socket = enums.socketKey;
+  # Tunnel metadata, distinct from the `tunnel` Named object and from the
+  # tunnel-inner-header payload form.
+  tunnel = enums.tunnelKey;
 }

@@ -62,6 +62,9 @@ let
         inherit lib;
         objects = nftlib.types.objectBodies;
       };
+      # The facts about each expression key (its quoting, direction, and
+      # Field leaf), so a test covers every key without repeating them.
+      expressionKeys = import ../lib/schema/expression-keys.nix { inherit lib; };
       # The payload fields nft loads as written, which the Field leaves
       # cover.
       payloadFieldsByProtocol = import ../lib/schema/payload-fields.nix { };

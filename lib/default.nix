@@ -87,6 +87,7 @@ let
   };
   dsl = import ./dsl {
     inherit compatibility lib;
+    enums = primitives.enumValues;
     objects = objects.all;
     inherit (objects) deleteBodiesByTag selectBodiesByTag;
     statementBodiesByTag = statements.bodiesByTag;

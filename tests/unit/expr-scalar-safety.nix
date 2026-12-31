@@ -31,9 +31,10 @@ let
 
   inherit (internal) nftSafeScalar;
 
-  # Surface 1: match RHS as a bare scalar string against a non-ifname
-  # LHS. ifname LHSs route through `isIfnameLhs` and quote the value;
-  # non-ifname LHSs (ct.state, mark, etc.) fall through to renderScalar.
+  # Surface 1: match RHS as a bare scalar string against an LHS whose
+  # values render bare. Text quotes the values of the keys that
+  # lib/schema/expression-keys.nix gives a `quote`; the others (ct.state,
+  # mark, etc.) fall through to renderScalar.
   # A named set's `@name` is a membership test, which `inSet` builds.
   rulesetWithMatchRhs =
     rhs:

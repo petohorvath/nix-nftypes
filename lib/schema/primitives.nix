@@ -7,6 +7,7 @@
 
 let
   inherit (lib) mkOptionType types;
+  inherit (import ./expression-keys.nix { inherit lib; }) keysByTag;
 
   nullLiteral = mkOptionType {
     name = "null";
@@ -89,6 +90,13 @@ let
   */
   enumValues = {
     inherit byteUnit;
+
+    # The keys of the expressions whose keys carry facts
+    # (./expression-keys.nix).
+    ctKey = keysByTag.ct;
+    fibResult = keysByTag.fib;
+    metaKey = keysByTag.meta;
+    osfKey = keysByTag.osf;
 
     # A limit's `rate_unit`: `packets`, which json_parse_limit_stmt tests
     # for before reading the rate as bytes, or a byte unit.
@@ -247,52 +255,6 @@ let
       "delete"
     ];
 
-    # Meta keys — matches meta_templates[] in src/meta.c plus the backcompat
-    # aliases accepted by meta_key_parse (ibriport, obriport, secpath).
-    metaKey = [
-      "length"
-      "protocol"
-      "nfproto"
-      "l4proto"
-      "priority"
-      "mark"
-      "iif"
-      "iifname"
-      "iiftype"
-      "oif"
-      "oifname"
-      "oiftype"
-      "skuid"
-      "skgid"
-      "nftrace"
-      "rtclassid"
-      "ibrname"
-      "obrname"
-      "pkttype"
-      "cpu"
-      "iifgroup"
-      "oifgroup"
-      "cgroup"
-      "random"
-      "ipsec"
-      "iifkind"
-      "oifkind"
-      "ibrpvid"
-      "ibrvproto"
-      "time"
-      "day"
-      "hour"
-      "secmark"
-      "sdif"
-      "sdifname"
-      "broute"
-      "ibrhwaddr"
-      # Backwards-compatibility aliases (meta_key_parse 1020-1030)
-      "ibriport"
-      "obriport"
-      "secpath"
-    ];
-
     # parser_json.c:993-997 rt_key_tbl[]: classid (NFT_RT_CLASSID), nexthop
     # (NFT_RT_NEXTHOP4, swapped to NEXTHOP6 when family=ip6), mtu
     # (NFT_RT_TCPMSS), ipsec (NFT_RT_XFRM — boolean: skb->dst->xfrm != NULL).
@@ -325,47 +287,9 @@ let
       "reply"
     ];
 
-    # src/ct.c ct_templates[], the keys json_parse_ct_expr looks up.
-    ctKey = [
-      "state"
-      "direction"
-      "status"
-      "mark"
-      "expiration"
-      "helper"
-      "l3proto"
-      "saddr"
-      "daddr"
-      "protocol"
-      "proto-src"
-      "proto-dst"
-      "label"
-      "bytes"
-      "packets"
-      "avgpkt"
-      "zone"
-      "event"
-      "ip saddr"
-      "ip daddr"
-      "ip6 saddr"
-      "ip6 daddr"
-      "secmark"
-      "id"
-    ];
-
     numgenMode = [
       "inc"
       "random"
-    ];
-
-    # parser_json.c:1176-1182. "check" is the predicate form: result resolves
-    # to NFT_FIB_RESULT_OIF with NFT_FIB_F_PRESENT flag set ("does this route
-    # exist?" rather than a value lookup).
-    fibResult = [
-      "oif"
-      "oifname"
-      "type"
-      "check"
     ];
 
     fibFlag = [
@@ -381,13 +305,6 @@ let
       "nh"
       "th"
       "ih"
-    ];
-
-    # parser_json.c:484-489 accepts "name" (default OSF lookup) and "version"
-    # (sets NFT_OSF_F_VERSION).
-    osfKey = [
-      "name"
-      "version"
     ];
 
     osfTtl = [

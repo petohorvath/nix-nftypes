@@ -12,6 +12,13 @@ _Avoid_: type layer, nft-types layer
 The single attribute name that selects one variant of a statement or expression, such as `match` or `counter`.
 _Avoid_: kind (for statements and expressions)
 
+**Expression key**:
+The word that selects what an expression such as `meta`, `ct`, or `socket` reads, such as `mark` or `helper`. It also decides how nft reads a value the expression is compared with.
+_Avoid_: key (on its own, where a map's or set's key could be meant)
+
+**Key alias**:
+An Expression key that nft accepts as a second name for another and lists under that other name, such as `ibriport` for `ibrname`. It has no Field leaf.
+
 **Object kind**:
 One of the things a command can add, delete, or list, such as a table, chain, rule, set, flowtable, or counter.
 _Avoid_: object type
