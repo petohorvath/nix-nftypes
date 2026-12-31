@@ -14,19 +14,21 @@
 }:
 
 let
-  validate = import ./dsl/internal/validate.nix { inherit lib; };
   requireBody = import ./dsl/internal/require-body.nix { inherit lib; };
   location = import ./dsl/internal/location.nix { inherit lib; };
   ruleBody = import ./dsl/internal/rule-body.nix { inherit lib; };
-  compact = import ./dsl/internal/compact.nix { inherit lib; };
-  rejectHandle = import ./dsl/internal/reject-handle.nix { inherit lib; };
-  chainPriority = import ./dsl/internal/chain-priority.nix { inherit compatibility lib; };
+  declaredBody = import ./dsl/structure/declared-body.nix { inherit compatibility lib objects; };
   tableTreeMarker = import ./table-tree-marker.nix { };
   fail = import ./fail.nix { };
   inherit (import ./describe.nix { inherit lib; }) describe;
   objectKindRegistry = import ./dsl/structure/object-kinds.nix { inherit lib objects; };
+  # By Table-tree key, each kind's name in `declaredBody` and its JSON tag.
   objectKinds = lib.mapAttrs' (
-    _: cfg: lib.nameValuePair cfg.plural (removeAttrs cfg [ "plural" ])
+    kind: cfg:
+    lib.nameValuePair cfg.plural {
+      inherit kind;
+      inherit (cfg) tag;
+    }
   ) objectKindRegistry;
 
   # Attribute names are sorted.
@@ -54,28 +56,29 @@ let
     chain = "chains";
   };
 
-  # The tree owns scope. Check after schema validation so ordinary type
-  # errors keep their existing paths, and matching explicit scope fields
-  # remain useful when composing bodies. Raw commands can choose any scope.
-  # A tree's bodies take no handle, as `add` bodies take none.
+  /*
+    Give a body its Scope, then declare it as `add.<kind>` does
+    (./dsl/structure/declared-body.nix). The tree owns scope. It checks for a
+    conflict first, as a chain's Symbolic priority resolves for the body's
+    own `family`: a wrong family must not read as a wrong priority. A scope
+    field that isn't a string is left to the schema, which names its type.
+    Matching explicit fields remain useful when composing bodies. Raw
+    commands can choose any scope.
+  */
   prepareBody =
-    type: at: scope: userBody:
+    kind: at: scope: userBody:
     let
-      validated = compact (validate {
-        inherit type;
-        location = at;
-        value = compact (scope // rejectHandle at (requireBody at userBody));
-      });
-      conflicts = builtins.filter (key: validated.${key} != scope.${key}) (sortedNames scope);
+      body = requireBody at userBody;
+      conflicts = builtins.filter (
+        key: builtins.isString (body.${key} or null) && body.${key} != scope.${key}
+      ) (sortedNames scope);
       key = builtins.head conflicts;
     in
     if conflicts == [ ] then
-      validated
+      declaredBody.${kind} at (scope // body)
     else
       location.fail (location.within at [ key ])
-        "must match its table-tree scope ${builtins.toJSON scope.${key}}, got ${
-          builtins.toJSON validated.${key}
-        }";
+        "must match its table-tree scope ${builtins.toJSON scope.${key}}, got ${builtins.toJSON body.${key}}";
 
   # Preparation lists the names in `chains` or in one kind's named objects,
   # and the indexes in a chain's `rules`, before it checks any entry, so a
@@ -90,12 +93,8 @@ let
 
   requireNamedBodies = noun: requireShape builtins.isAttrs "an attribute set of ${noun} bodies";
 
-  /*
-    `tree` is the table tree's location (../dsl/internal/location.nix). An
-    object's key declares it, so it is the bare name: a key such as
-    `sets."@s"` would declare a set no Reference could name without
-    ambiguity (ADR 0009).
-  */
+  # `tree` is the table tree's location (./dsl/internal/location.nix). An
+  # object's key is the name it declares.
   prepareObject =
     tree: scope: pluralKey: name: userBody:
     let
@@ -104,15 +103,11 @@ let
         pluralKey
         name
       ];
-      body = prepareBody cfg.body at (scope // { inherit name; }) (cfg.renameBody at userBody);
     in
-    if lib.hasPrefix "@" name then
-      location.fail at "a Table tree declares an object by its bare name; drop the leading `@`, which only a Reference adds"
-    else
-      {
-        kind = cfg.tag;
-        inherit body;
-      };
+    {
+      kind = cfg.tag;
+      body = prepareBody cfg.kind at (scope // { inherit name; }) userBody;
+    };
 
   # A rule entry is a list of statements or a rule body with them in
   # `statements` (./dsl/internal/rule-body.nix).
@@ -126,7 +121,7 @@ let
         (toString index)
       ];
     in
-    prepareBody objects.addRuleBody at scope (ruleBody.ruleEntry at entry);
+    prepareBody "rule" at scope (ruleBody.ruleEntry at entry);
 
   prepareChain =
     tree: scope: name: userBody:
@@ -141,11 +136,7 @@ let
       );
     in
     {
-      # The tree's family resolves a Symbolic priority; a conflicting
-      # `family` in the body still throws in `prepareBody`.
-      body = prepareBody objects.chainBody at (scope // { inherit name; }) (
-        chainPriority at scope.family (removeAttrs checkedBody [ "rules" ])
-      );
+      body = prepareBody "chain" at (scope // { inherit name; }) (removeAttrs checkedBody [ "rules" ]);
       rules = lib.imap0 (prepareRule tree (scope // { chain = name; })) rules;
     };
 
@@ -154,20 +145,20 @@ let
     let
       inherit (value) family name;
       tree = location.tableTree family name;
-      body = rejectHandle tree (
-        removeAttrs value [
-          "_type"
-          "family"
-          "name"
-        ]
-      );
+      body = removeAttrs value [
+        "_type"
+        "family"
+        "name"
+      ];
       allowedBodyKeys = [
         "flags"
         "comment"
         "chains"
       ]
       ++ sortedNames objectKinds;
-      unknownBodyKeys = lib.subtractLists allowedBodyKeys (sortedNames body);
+      # A `handle` goes on with the table's options, for `declaredBody` to
+      # reject.
+      unknownBodyKeys = lib.subtractLists (allowedBodyKeys ++ [ "handle" ]) (sortedNames body);
       # A singular kind name, such as `set`, is a misspelled plural key.
       misspelledPlurals = builtins.filter (key: treeKeysBySingular ? ${key}) unknownBodyKeys;
       checkedBody =
@@ -188,6 +179,7 @@ let
       tableOptions = builtins.intersectAttrs {
         flags = null;
         comment = null;
+        handle = null;
       } checkedBody;
       scope = {
         inherit family;
@@ -200,7 +192,7 @@ let
         requireNamedBodies objectKinds.${kind}.tag (location.within tree [ kind ]) checkedBody.${kind};
     in
     {
-      body = prepareBody objects.tableBody tree { inherit family name; } tableOptions;
+      body = prepareBody "table" tree { inherit family name; } tableOptions;
       chains = map (name: prepareChain tree scope name chains.${name}) (sortedNames chains);
       objects = lib.concatMap (
         kind:

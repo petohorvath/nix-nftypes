@@ -1,7 +1,7 @@
 /*
   Check a DSL rule's statements before anything validates or renders it,
-  and rename its `statements` to the JSON `expr` (./rename.nix). A rule
-  body without a non-empty `statements` list renders a rule with no
+  and rename a rule command's `statements` to the JSON `expr`
+  (./rename.nix). A rule body without a non-empty `statements` list renders a rule with no
   statement, and a bare statement such as `dsl.drop` loses its null body to
   `compact`, so each throws, naming the rule's path and showing the list
   form. So does `expr`, the JSON spelling, and a builder left uncalled
@@ -9,8 +9,8 @@
 
   - `ruleEntry location entry`: a Table tree's rule entry, a list of
     statements or `{ statements; comment?; }`. The tree lists a chain's
-    rules in order, so an entry's `index` throws. Returns the JSON rule
-    body.
+    rules in order, so an entry's `index` throws. Returns the body
+    `add.rule` takes, `statements` included, which `ruleBody` then renames.
   - `ruleBody location body`: a rule command's body. Returns the JSON rule
     body.
 
@@ -76,9 +76,7 @@ let
     else if checked.statements == [ ] then
       malformed "a rule with no statements"
     else
-      rename.rule location (
-        requireBody location (checked // { statements = checkStatements checked.statements; })
-      );
+      requireBody location (checked // { statements = checkStatements checked.statements; });
 in
 {
   ruleEntry =
@@ -93,9 +91,13 @@ in
         statementPath = lib.optional (!builtins.isList entry) "statements";
       } location (if builtins.isList entry then { statements = entry; } else entry);
 
-  ruleBody = check {
-    expected = "a rule body with a list of statements in `statements`";
-    example = "statements = [ dsl.drop ]";
-    statementPath = [ "statements" ];
-  };
+  ruleBody =
+    location: body:
+    rename.rule location (
+      check {
+        expected = "a rule body with a list of statements in `statements`";
+        example = "statements = [ dsl.drop ]";
+        statementPath = [ "statements" ];
+      } location body
+    );
 }

@@ -17,7 +17,7 @@
 # report that something is wrong.
 
 let
-  inherit (helpers) capitalise commandJson;
+  inherit (helpers) commandJson;
   inherit (nftlib) dsl toJson;
 
   # Force a DSL value in full, as rendering it would.
@@ -91,6 +91,67 @@ let
       }
     ) tableRenderers
   ) scopeConflicts;
+
+  # A body that breaks its Scope and another rule reports the Scope conflict:
+  # the tree checks Scope before it declares the body. A field of the wrong
+  # type is no conflict, and the schema names its type.
+  scopeOrderTests =
+    let
+      tree = body: toJson (dsl.ruleset [ (dsl.table "inet" "fw" body) ]);
+      baseChain = {
+        type = "filter";
+        hook = "prerouting";
+        prio = "raw";
+      };
+      conflict = at: ours: theirs: body: {
+        expr = tree body;
+        expectedError.msg = "^nix-nftypes: dsl\\.table inet\\.fw: ${at}: must match its table-tree scope \"${ours}\", got \"${theirs}\"$";
+      };
+    in
+    {
+      # `raw` is a priority in an inet table, but not in a bridge one.
+      testScopeConflictBeforePriority = conflict "chains\\.c\\.family" "inet" "bridge" {
+        chains.c = baseChain // {
+          family = "bridge";
+        };
+      };
+      testScopeConflictBeforeDeclaredName = conflict "sets\\.s\\.name" "s" "@s" {
+        sets.s = {
+          name = "@s";
+          type = "ipv4_addr";
+        };
+      };
+      testScopeConflictBeforeHandle = conflict "sets\\.s\\.family" "inet" "ip" {
+        sets.s = {
+          family = "ip";
+          handle = 3;
+        };
+      };
+      testScopeConflictBeforeSchema = conflict "chains\\.c\\.family" "inet" "bogus" {
+        chains.c.family = "bogus";
+      };
+      testScopeFieldOfAnotherTypeReachesSchema = {
+        expr = tree { chains.c.family = 5; };
+        expectedError.msg = "\\.chains\\.c\\.family' is not of type";
+      };
+      # A null field counts as unset, so the priority has no family.
+      testNullScopeFamilyLeavesPriorityUnresolved = {
+        expr = tree {
+          chains.c = baseChain // {
+            family = null;
+          };
+        };
+        expectedError.msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.c\\.prio: a Symbolic priority resolves for the chain's family and hook";
+      };
+      # The tree checks its own keys before it declares the table.
+      testUnknownTreeKeyBeforeTableHandle = {
+        expr = tree {
+          handle = 3;
+          bogus = 1;
+        };
+        expectedError.msg = "^nix-nftypes: dsl\\.table inet\\.fw: unsupported key\\(s\\): bogus; a Table tree takes ";
+      };
+    };
 
   /*
     Inputs the DSL used to drop or misread without an error. Each must throw
@@ -1298,66 +1359,6 @@ let
         };
       };
 
-  /*
-    A chain's Symbolic priority resolves for its family and hook. A symbol
-    nft rejects at the hook throws `compatibility.priorityValue`'s message
-    at the chain's `prio`; a symbol without a hook has nothing to resolve
-    for. A flowtable keeps an integer priority.
-  */
-  symbolicPriorityTests =
-    let
-      chain = {
-        type = "filter";
-        hook = "input";
-        prio = "dstnat";
-      };
-      command = chain // {
-        family = "ip";
-        table = "t";
-        name = "c";
-      };
-      rejectedAtInput = "family 'ip' has no priority 'dstnat' at hook 'input'\\. Valid priorities: any int, filter, mangle, raw, security, srcnat\\.$";
-      needsHook = "a Symbolic priority resolves for the chain's family and hook; give both, or an int priority$";
-    in
-    {
-      testTreeSymbolicPriorityRejectedAtHook = {
-        expr = toJson (dsl.ruleset [ (dsl.table "ip" "t" { chains.c = chain; }) ]);
-        expectedError.msg = "^nix-nftypes: dsl\\.table ip\\.t: chains\\.c\\.prio: ${rejectedAtInput}";
-      };
-      testAddChainSymbolicPriorityRejectedAtHook = {
-        expr = commandJson (dsl.add.chain command);
-        expectedError.msg = "^nix-nftypes: dsl\\.add\\.chain: prio: ${rejectedAtInput}";
-      };
-      testCreateChainSymbolicPriorityRejectedAtHook = {
-        expr = commandJson (dsl.create.chain command);
-        expectedError.msg = "^nix-nftypes: dsl\\.create\\.chain: prio: ${rejectedAtInput}";
-      };
-      testTreeSymbolicPriorityNeedsHook = {
-        expr = toJson (
-          dsl.ruleset [
-            (dsl.table "ip" "t" { chains.c = removeAttrs (chain // { prio = "filter"; }) [ "hook" ]; })
-          ]
-        );
-        expectedError.msg = "^nix-nftypes: dsl\\.table ip\\.t: chains\\.c\\.prio: ${needsHook}";
-      };
-      testAddChainSymbolicPriorityNeedsFamily = {
-        expr = commandJson (dsl.add.chain (removeAttrs (command // { prio = "filter"; }) [ "family" ]));
-        expectedError.msg = "^nix-nftypes: dsl\\.add\\.chain: prio: ${needsHook}";
-      };
-      testFlowtableSymbolicPriorityRejected = {
-        expr = commandJson (
-          dsl.add.flowtable {
-            family = "ip";
-            table = "t";
-            name = "ft";
-            hook = "ingress";
-            prio = "filter";
-          }
-        );
-        expectedError.msg = "dsl\\.add\\.flowtable\\.prio' is not of type `signed integer'";
-      };
-    };
-
   # A `.ref` takes a name or a map expression, never an inline body.
   referenceBodyTests = lib.listToAttrs (
     map (
@@ -1606,12 +1607,9 @@ let
       }
     ) renderers;
 
-  /*
-    nft reads a handle only in Read-back, a Selector, and `insert` and
-    `replace` rule (ADR 0009). Every `add`, `create`, and `rename` builder
-    and every Table-tree body throws on one, at the handle, and points to
-    Read-back. The body is otherwise valid, so only the handle fails.
-  */
+  # nft reads a handle only in Read-back, a Selector, and `insert` and
+  # `replace` rule (ADR 0009). `rename.chain` declares nothing but throws on
+  # one too; ./declared-body.nix covers `add`, `create`, and Table trees.
   handleTests =
     let
       scope = {
@@ -1621,105 +1619,27 @@ let
       named = scope // {
         name = "o";
       };
-      # A valid body of each `add` kind.
-      addBodies = {
-        table = {
-          family = "ip";
-          name = "t";
-        };
-        chain = named;
-        rule = scope // {
-          chain = "c";
-          statements = [ dsl.accept ];
-        };
-        set = named // {
-          type = "ipv4_addr";
-        };
-        map = named // {
-          type = "ipv4_addr";
-          dataType = "verdict";
-        };
-        element = named // {
-          elements = [ "10.0.0.1" ];
-        };
-        flowtable = named // {
-          hook = "ingress";
-          prio = 0;
-        };
-        counter = named;
-        quota = named;
-        ctHelper = named;
-        limit = named // {
-          rate = 1;
-          per = "second";
-        };
-        ctTimeout = named;
-        ctExpectation = named;
-        ctCount = named // {
-          val = 1;
-        };
-        secmark = named;
-        synproxy = named // {
-          mss = 1460;
-          wscale = 7;
-        };
+      rule = scope // {
+        chain = "c";
+        statements = [ dsl.accept ];
       };
       withHandle = body: body // { handle = 3; };
-      readBack = "nft ignores a handle on add, create, and rename, and a Table tree adds its objects; a handle appears in Read-back";
-      rejects = verb: kind: body: {
-        expr = commandJson (dsl.${verb}.${kind} (withHandle body));
-        expectedError.msg = "^nix-nftypes: dsl\\.${verb}\\.${kind}: handle: ${readBack}";
-      };
-      treeRejects = at: body: {
-        expr = toJson (dsl.ruleset [ (dsl.table "ip" "t" body) ]);
-        expectedError.msg = "^nix-nftypes: dsl\\.table ip\\.t: ${at}\\.handle: ${readBack}";
-      };
       ruleScope = scope // {
         chain = "c";
       };
     in
-    lib.mapAttrs' (
-      kind: body: lib.nameValuePair "testAdd${capitalise kind}HandleRejected" (rejects "add" kind body)
-    ) addBodies
-    // lib.mapAttrs' (
-      kind: body:
-      lib.nameValuePair "testCreate${capitalise kind}HandleRejected" (rejects "create" kind body)
-    ) (removeAttrs addBodies [ "rule" ])
-    // lib.mapAttrs' (
-      kind: cfg:
-      lib.nameValuePair "testTree${capitalise kind}HandleRejected" (
-        treeRejects "${cfg.plural}\\.o" {
-          ${cfg.plural}.o = withHandle (removeAttrs addBodies.${kind} (builtins.attrNames named));
-        }
-      )
-    ) internal.dslObjectKinds
-    // {
-      # Every builder of each verb is covered.
-      testHandleTestsCoverEveryAddKind = {
-        expr = builtins.attrNames dsl.add;
-        expected = builtins.attrNames addBodies;
-      };
-      testRenameChainHandleRejected = rejects "rename" "chain" (named // { newName = "d"; });
-      testTreeTableHandleRejected = {
-        expr = toJson (dsl.ruleset [ (dsl.table "ip" "t" { handle = 3; }) ]);
-        expectedError.msg = "^nix-nftypes: dsl\\.table ip\\.t: handle: ${readBack}";
-      };
-      testTreeChainHandleRejected = treeRejects "chains\\.c" { chains.c.handle = 3; };
-      testTreeRuleHandleRejected = treeRejects "chains\\.c\\.rules\\.0" {
-        chains.c.rules = [
-          {
-            statements = [ dsl.accept ];
-            handle = 3;
-          }
-        ];
+    {
+      testRenameChainHandleRejected = {
+        expr = commandJson (dsl.rename.chain (withHandle (named // { newName = "d"; })));
+        expectedError.msg = "^nix-nftypes: dsl\\.rename\\.chain: handle: nft ignores a handle on add, create, and rename, and a Table tree adds its objects; a handle appears in Read-back";
       };
       # `insert.rule` places a rule and `replace.rule` replaces one by its
       # handle, a rule's Selector selects by it, and `delete` selects a
       # named object by it in place of the name.
       testHandleKeptWhereNftReadsIt = {
         expr = lib.mapAttrs (_: command: builtins.fromJSON (commandJson command)) {
-          insert = dsl.insert.rule (withHandle addBodies.rule);
-          replace = dsl.replace.rule (withHandle addBodies.rule);
+          insert = dsl.insert.rule (withHandle rule);
+          replace = dsl.replace.rule (withHandle rule);
           deleteRule = dsl.delete.rule (withHandle ruleScope);
           deleteTable = dsl.delete.table (withHandle {
             family = "ip";
@@ -1893,9 +1813,8 @@ let
     A name that declares or selects an object is no Reference (ADR 0009):
     nft looks up `"@s"` there as a set literally named `@s`. A builder
     whose name selects an object takes it with or without its `@` and
-    emits the bare name; a name that declares one, in `add`, `create`, or
-    a Table tree's object key, throws on a leading `@`. The schema takes a
-    raw name as written.
+    emits the bare name; ./declared-body.nix covers a name that declares
+    one. The schema takes a raw name as written.
   */
   namePositionTests =
     let
@@ -1953,30 +1872,8 @@ let
           key = dsl.fields.ip.saddr;
           statement = dsl.counter.auto;
         };
-      tree = body: dsl.ruleset [ (dsl.table "inet" "fw" body) ];
-      # Every named object `add` and `create` declare: each kind of theirs
-      # but the table, chain, and rule, which no Reference names, and the
-      # element, whose `name` selects a set.
-      declaringBuilders = lib.concatMapAttrs (
-        verb: _:
-        lib.mapAttrs' (kind: build: lib.nameValuePair "${verb}_${kind}" { inherit verb kind build; }) (
-          removeAttrs dsl.${verb} [
-            "table"
-            "chain"
-            "rule"
-            "element"
-          ]
-        )
-      ) (lib.genAttrs [ "add" "create" ] lib.id);
     in
-    lib.mapAttrs' (
-      name: case:
-      lib.nameValuePair "testDeclaredNameWithAtThrows_${name}" {
-        expr = commandJson (case.build (scope // { name = "@s"; }));
-        expectedError.msg = "^nix-nftypes: dsl\\.${case.verb}\\.${case.kind}: name: a declared object takes its bare name; drop the leading `@`, which only a Reference adds$";
-      }
-    ) declaringBuilders
-    // {
+    {
       testAddElementTakesBareName = {
         expr = {
           add = namesFor (name: dsl.add.element (selectorBody "element" name));
@@ -2032,19 +1929,6 @@ let
       testNamePositionLeavesNonStringToSchema = {
         expr = commandJson (dsl.delete.set (scope // { name = 5; }));
         expectedError.msg = "dsl\\.delete\\.set\\.name' is not of type";
-      };
-
-      testTreeObjectKeyWithAtThrows = {
-        expr = toJson (tree {
-          sets."@s".type = "ipv4_addr";
-        });
-        expectedError.msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.@s: a Table tree declares an object by its bare name; drop the leading `@`, which only a Reference adds$";
-      };
-      testTreeCounterKeyWithAtThrows = {
-        expr = toJson (tree {
-          counters."@c" = { };
-        });
-        expectedError.msg = "^nix-nftypes: dsl\\.table inet\\.fw: counters\\.@c: a Table tree declares an object by its bare name";
       };
 
       # A raw command's name passes the schema as written.
@@ -3242,6 +3126,7 @@ in
   };
 }
 // scopeTests
+// scopeOrderTests
 // handleTests
 // droppedInputTests
 // malformedRuleEntryTests
@@ -3251,7 +3136,6 @@ in
 // expressionBuilderTests
 // ctDirectionTests
 // unrefinedConstructorTests
-// symbolicPriorityTests
 // referenceBodyTests
 // matchOperatorTests
 // missingRuleExprTests

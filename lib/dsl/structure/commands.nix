@@ -46,46 +46,30 @@ let
   ruleBody = import ../internal/rule-body.nix { inherit lib; };
   compact = import ../internal/compact.nix { inherit lib; };
   rejectHandle = import ../internal/reject-handle.nix { inherit lib; };
-  chainPriority = import ../internal/chain-priority.nix { inherit compatibility lib; };
   reference = import ../internal/reference.nix { inherit lib; };
-  inherit (import ../internal/location.nix { inherit lib; }) builder fail within;
+  inherit (import ../internal/location.nix { inherit lib; }) builder fail;
   inherit (import ../../word-list.nix { inherit lib; }) conjoin;
 
   # Shared object-kind registry (singular DSL keys → `{ tag; renameBody;
   # body; plural; }`). Drop the `plural` field — irrelevant here — and
   # add the four command-only kinds (table/chain/rule/element) that aren't
-  # table-tree containers.
+  # table-tree containers. The verbs that select an object replace a kind's
+  # body with its Selector, and `add` and `create` prepare theirs in
+  # `declaredBody`, so those four need only a tag here, and an element the
+  # rename of its Selector's `elements`.
   objectKindRegistry = import ./object-kinds.nix { inherit lib objects; };
   sharedKinds = lib.mapAttrs (_: cfg: removeAttrs cfg [ "plural" ]) objectKindRegistry;
   addObjectKinds = sharedKinds // {
-    table = {
-      tag = "table";
-      renameBody = keyRenames.none;
-      body = objects.tableBody;
-    };
-    chain = {
-      tag = "chain";
-      renameBody = keyRenames.none;
-      body = objects.chainBody;
-    };
-    # Adds elements to a set or map, which may be defined elsewhere. Its
-    # `name` selects the set, so it takes the bare name
-    # (../internal/reference.nix), and its Selector takes `elements` too.
+    table.tag = "table";
+    chain.tag = "chain";
     element = {
       tag = "element";
-      renameBody = keyRenames.element;
       selectorRenameBody = keyRenames.element;
-      body = objects.elementBody;
-      takesBareName = true;
     };
-    # nft 1.1.6's JSON parser ignores a handle on `add rule`, so the body
-    # has none.
-    rule = {
-      tag = "rule";
-      renameBody = keyRenames.none;
-      body = objects.addRuleBody;
-    };
+    rule.tag = "rule";
   };
+
+  declaredBody = import ./declared-body.nix { inherit compatibility lib objects; };
 
   /*
     delete, destroy, list, flush, and reset take a Selector (ADR 0009): the
@@ -113,7 +97,6 @@ let
         body = bodiesByTag.${cfg.tag} or selectBodiesByTag.${cfg.tag};
         renameBody = cfg.selectorRenameBody or keyRenames.none;
         selector = true;
-        takesBareName = true;
       }
     );
 
@@ -235,22 +218,6 @@ let
     };
 
   /*
-    `create rule` is explicitly rejected by the nftables parser with
-    "Create command not available for rules" — use `add.rule` instead (the
-    table-tree `rules = [ … ]` path also produces `add rule`). Omitting
-    `rule` from the `create` namespace turns the schema's
-    over-permissiveness into a DSL-level error.
-  */
-  createObjectKinds = removeAttrs addObjectKinds [ "rule" ];
-
-  # A chain that `add` or `create` declares takes a Symbolic priority, which
-  # resolves for its family and hook (../internal/chain-priority.nix). The
-  # other verbs select a chain and take its body as given.
-  declaredChain = addObjectKinds.chain // {
-    renameBody = location: body: chainPriority location (body.family or null) body;
-  };
-
-  /*
     The ruleset kind of `flush` and `list`, whose `body` is either
     `{ family; }` or the JSON `null` meaning every family. An empty attrset
     stands for `null`, so every flush and list kind takes an attrset:
@@ -290,65 +257,44 @@ let
       ;
   };
 
-  /*
-    The rule kind of a command that adds statements: `add`, `insert`, or
-    `replace`. `body` is the verb's rule body. Its body needs statements,
-    in `statements`, like a table tree's rule entry
-    (../internal/rule-body.nix).
-  */
+  # The rule kind of `insert` or `replace`, whose `body` takes the handle
+  # that places the rule or names the one it replaces. Like `add.rule`'s, it
+  # needs statements, in `statements` (../internal/rule-body.nix).
   ruleCommandKind = body: {
     tag = "rule";
     renameBody = ruleBody.ruleBody;
     inherit body;
   };
 
-  # `kinds`, whose bodies take no handle (../internal/reject-handle.nix),
-  # as in `add`, `create`, and `rename`: each throws for one before its
-  # renames.
-  withoutHandle = lib.mapAttrs (
-    _: cfg:
-    cfg
-    // {
-      renameBody = location: body: cfg.renameBody location (rejectHandle location body);
-    }
-  );
-
-  /*
-    `kinds`, with each Named object kind, the kinds a Table tree declares,
-    throwing on a `name` that starts with `@`, as in `add` and `create`. Their `name`
-    declares the object, so it is the bare name: `add.set { name = "@s"; }`
-    would declare a set no Reference could name without ambiguity, as a
-    Table tree's `sets."@s"` would (ADR 0009).
-  */
-  declaring = lib.mapAttrs (
-    kind: cfg:
-    if sharedKinds ? ${kind} then
-      cfg
-      // {
-        renameBody =
-          location: body:
-          let
-            name = body.name or null;
-          in
-          if builtins.isString name && lib.hasPrefix "@" name then
-            fail (within location [
-              "name"
-            ]) "a declared object takes its bare name; drop the leading `@`, which only a Reference adds"
-          else
-            cfg.renameBody location body;
+  # Build the namespace of `add` or `create`, the `command` tag, from the
+  # kinds of `declaredBody` that it takes. Returns the same shape as
+  # `mkNamespace`.
+  mkDeclaringNamespace =
+    command:
+    lib.mapAttrs (
+      kind: prepareBody: userBody:
+      let
+        location = builder [
+          command
+          kind
+        ];
+      in
+      {
+        ${command} = {
+          ${addObjectKinds.${kind}.tag} = prepareBody location userBody;
+        };
       }
-    else
-      cfg
-  );
+    );
 
   /*
-    Build one command namespace. `command` is the command tag (`"create"`,
-    `"delete"`, …) and `kinds` the registry of object kinds it accepts.
+    Build the namespace of any other command. `command` is the command tag
+    (`"delete"`, `"insert"`, …) and `kinds` the registry of object kinds it
+    accepts.
 
     Returns `{ <dslKey> = body: { <command> = { <jsonTag> = validated; }; };
     … }`. Each builder takes the object body with DSL spellings, renames it,
     and validates it against the kind's schema body; errors name the
-    builder (`dsl.create.chain.prio`). Like a table tree's bodies, the
+    builder (`dsl.insert.rule.index`). Like a table tree's bodies, the
     command holds only the fields given, without a `null` for an unset or
     null field.
   */
@@ -374,10 +320,10 @@ let
             )
           else
             checked;
-        # A Selector's `name` and `add.element`'s select an object, so
-        # they take the bare name (../internal/reference.nix).
+        # A Selector's `name` selects an object, so it takes the bare name
+        # (../internal/reference.nix).
         renamed =
-          if (cfg.takesBareName or false) && builtins.isAttrs selected then
+          if (cfg.selector or false) && builtins.isAttrs selected then
             reference.normaliseBareName location selected
           else
             selected;
@@ -405,20 +351,10 @@ in
     kinds plus `meter` and `ruleset`, `reset` the resettable kinds but
     `rule`, and `flush` the flushable kinds plus `ruleset`.
   */
-  add = mkNamespace "add" (
-    declaring (
-      withoutHandle (
-        addObjectKinds
-        // {
-          chain = declaredChain;
-          rule = ruleCommandKind objects.addRuleBody;
-        }
-      )
-    )
-  );
-  create = mkNamespace "create" (
-    declaring (withoutHandle (createObjectKinds // { chain = declaredChain; }))
-  );
+  add = mkDeclaringNamespace "add" declaredBody;
+  # nft's parser rejects `create rule` with "Create command not available for
+  # rules", though the schema takes it, so only `add` has a rule.
+  create = mkDeclaringNamespace "create" (removeAttrs declaredBody [ "rule" ]);
   delete = mkNamespace "delete" deleteObjectKinds;
   destroy = mkNamespace "destroy" (selecting destroyObjectKinds);
   flush = mkNamespace "flush" flushObjectKinds;
@@ -429,14 +365,14 @@ in
   # the kind nft names: `insert rule`, `replace rule`, `rename chain`.
   # `insert` and `replace` take a rule body like `add.rule`; `replace`
   # also requires the `handle` of the rule it replaces, and `rename` the
-  # chain's `newName`.
+  # chain's `newName`. nft ignores a handle on a rename.
   insert = mkNamespace "insert" { rule = ruleCommandKind objects.insertRuleBody; };
   replace = mkNamespace "replace" { rule = ruleCommandKind objects.replaceRuleBody; };
-  rename = mkNamespace "rename" (withoutHandle {
+  rename = mkNamespace "rename" {
     chain = {
       tag = "chain";
-      renameBody = keyRenames.renameChain;
+      renameBody = location: body: keyRenames.renameChain location (rejectHandle location body);
       body = objects.renameChainBody;
     };
-  });
+  };
 }
