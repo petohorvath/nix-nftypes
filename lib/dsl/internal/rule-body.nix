@@ -1,7 +1,7 @@
 /*
   Check a DSL rule's statements before anything validates or renders it,
-  and rename a rule command's `statements` to the JSON `expr`
-  (./rename.nix). A rule body without a non-empty `statements` list renders a rule with no
+  and rename its `statements` to the JSON `expr` (./rename.nix). A rule
+  body without a non-empty `statements` list renders a rule with no
   statement, and a bare statement such as `dsl.drop` loses its null body to
   `compact`, so each throws, naming the rule's path and showing the list
   form. So does `expr`, the JSON spelling, and a builder left uncalled
@@ -9,8 +9,9 @@
 
   - `ruleEntry location entry`: a Table tree's rule entry, a list of
     statements or `{ statements; comment?; }`. The tree lists a chain's
-    rules in order, so an entry's `index` throws. Returns the body
-    `add.rule` takes, `statements` included, which `ruleBody` then renames.
+    rules in order, so an entry's `index` throws. Returns the DSL body
+    `ruleBody` takes. Its `statements` throws, in the entry's own terms,
+    only when read, so a caller can check the other fields first.
   - `ruleBody location body`: a rule command's body. Returns the JSON rule
     body.
 
@@ -81,15 +82,21 @@ in
 {
   ruleEntry =
     location: entry:
-    if builtins.isAttrs entry && entry ? index then
-      fail (within location [ "index" ])
-        "a Table tree lists a chain's rules in order, so a rule takes no `index`; order the rules in the list, or place one with `add.rule` or `insert.rule` and its `index`"
-    else
-      check {
+    let
+      body = if builtins.isList entry then { statements = entry; } else entry;
+      checked = check {
         expected = "a list of statements or a rule body with them in `statements`";
         example = "[ dsl.drop ]";
         statementPath = lib.optional (!builtins.isList entry) "statements";
-      } location (if builtins.isList entry then { statements = entry; } else entry);
+      } location body;
+    in
+    if builtins.isAttrs entry && entry ? index then
+      fail (within location [ "index" ])
+        "a Table tree lists a chain's rules in order, so a rule takes no `index`; order the rules in the list, or place one with `add.rule` or `insert.rule` and its `index`"
+    else if builtins.isAttrs body then
+      body // { inherit (checked) statements; }
+    else
+      checked;
 
   ruleBody =
     location: body:

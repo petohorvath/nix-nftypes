@@ -61,7 +61,7 @@ let
     (./dsl/structure/declared-body.nix). The tree owns scope. It checks for a
     conflict first, as a chain's Symbolic priority resolves for the body's
     own `family`: a wrong family must not read as a wrong priority. A scope
-    field that isn't a string is left to the schema, which names its type.
+    field that isn't a string is no conflict, and is left to `declaredBody`.
     Matching explicit fields remain useful when composing bodies. Raw
     commands can choose any scope.
   */

@@ -134,6 +134,14 @@ let
         expr = tree { chains.c.family = 5; };
         expectedError.msg = "\\.chains\\.c\\.family' is not of type";
       };
+      testScopeConflictBeforeRuleSpelling = conflict "chains\\.c\\.rules\\.0\\.family" "inet" "ip" {
+        chains.c.rules = [
+          {
+            family = "ip";
+            expr = [ dsl.accept ];
+          }
+        ];
+      };
       # A null field counts as unset, so the priority has no family.
       testNullScopeFamilyLeavesPriorityUnresolved = {
         expr = tree {

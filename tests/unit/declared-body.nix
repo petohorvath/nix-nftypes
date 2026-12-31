@@ -238,6 +238,19 @@ let
           }
         ];
       };
+      # The tree checks a rule entry's statements itself, but no earlier than
+      # the module checks a rule's.
+      testTreeRuleHandleBeforeStatements = treeRejects "chains\\.c\\.rules\\.0\\." noHandle {
+        chains.c.rules = [ { handle = 3; } ];
+      };
+      testTreeRuleHandleBeforeSpelling = treeRejects "chains\\.c\\.rules\\.0\\." noHandle {
+        chains.c.rules = [
+          {
+            handle = 3;
+            expr = [ dsl.accept ];
+          }
+        ];
+      };
       # The key is the name, which the tree adds to the body.
       testTreeKeyIsTheDeclaredName = treeRejects "sets\\.@o\\." bareName {
         sets."@o".type = "ipv4_addr";

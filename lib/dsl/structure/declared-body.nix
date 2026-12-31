@@ -83,7 +83,7 @@ lib.mapAttrs (_: prepareNamedObject) namedObjectKinds
   };
   chain = prepare {
     type = objects.chainBody;
-    toJsonBody = location: body: chainPriority location (body.family or null) body;
+    toJsonBody = chainPriority;
   };
   # nft 1.1.6's JSON parser ignores a handle on `add rule`, so the body has
   # none.

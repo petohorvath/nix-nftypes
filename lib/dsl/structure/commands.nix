@@ -50,16 +50,11 @@ let
   inherit (import ../internal/location.nix { inherit lib; }) builder fail;
   inherit (import ../../word-list.nix { inherit lib; }) conjoin;
 
-  # Shared object-kind registry (singular DSL keys → `{ tag; renameBody;
-  # body; plural; }`). Drop the `plural` field — irrelevant here — and
-  # add the four command-only kinds (table/chain/rule/element) that aren't
-  # table-tree containers. The verbs that select an object replace a kind's
-  # body with its Selector, and `add` and `create` prepare theirs in
-  # `declaredBody`, so those four need only a tag here, and an element the
-  # rename of its Selector's `elements`.
+  # Each kind's JSON tag, by its DSL name: the shared registry's, and the
+  # four that aren't table-tree containers. An element's Selector also takes
+  # `elements`, which has a JSON spelling.
   objectKindRegistry = import ./object-kinds.nix { inherit lib objects; };
-  sharedKinds = lib.mapAttrs (_: cfg: removeAttrs cfg [ "plural" ]) objectKindRegistry;
-  addObjectKinds = sharedKinds // {
+  addObjectKinds = lib.mapAttrs (_: cfg: { inherit (cfg) tag; }) objectKindRegistry // {
     table.tag = "table";
     chain.tag = "chain";
     element = {
