@@ -19,6 +19,7 @@
   nftSafeScalar,
   nftSafeString,
   prepareRuleset,
+  statefulStatementTags,
 }:
 
 let
@@ -48,6 +49,7 @@ let
           lib
           nftSafeScalar
           primitives
+          statefulStatementTags
           ;
       };
       statements = import ./statements.nix {

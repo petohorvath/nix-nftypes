@@ -1288,18 +1288,7 @@ let
   ) expressionBuilderCases;
 
   # The statements nft lists beside an element's value, as it lists them.
-  elemStatements = {
-    counter = {
-      packets = 1;
-      bytes = 64;
-    };
-    quota.val = 1024;
-    limit = {
-      rate = 10;
-      per = "second";
-    };
-    last.used = 1000;
-  };
+  elemStatements = helpers.elementStatements.samples;
   elemStatementKeys = builtins.attrNames elemStatements;
 
   # The ct keys nft loads only with a direction.

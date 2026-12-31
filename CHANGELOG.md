@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Isolate `nix-unit` and `treefmt-nix` in `dev/_inputs/flake.nix` through `partitions.dev.extraInputsFlake` so consumers no longer lock or fetch development inputs.
+- `types.expressionBodies.elemReadBackBody` takes only the inline form of an element's statement, as nft lists it. It also took a Reference, such as `counter = "name"`, which nft never lists for an element.
+
+### Fixed
+
+- `types.ruleset` validates the Read-back of a set or map whose elements carry a `ct count`, which nft lists as a key beside the element's `val`. It rejected the key as unknown.
+- Text refuses an element's `ct count`, naming the field (`element ct count`), as it refuses every other element statement. It failed with Nix's unexpected-argument error.
 
 ## [0.2.0] - 2026-10-30
 

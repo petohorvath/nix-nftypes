@@ -168,11 +168,11 @@ generatedTests
       fields = builtins.length fields;
     };
     expected = {
-      fields = 747;
+      fields = 748;
       body = 104;
-      wrongType = 747;
+      wrongType = 748;
       accepted = 266;
-      omitted = 239;
+      omitted = 240;
       lowest = 115;
       belowLowest = 115;
       highest = 9;

@@ -26,6 +26,7 @@ let
       nftSafeString
       ;
     nftSafeLogPrefix = import ../lib/nft-safe-log-prefix.nix { inherit nftSafeString; };
+    statefulStatementTags = helpers.elementStatements.tags;
     prepareRuleset = import ../lib/prepare-ruleset.nix {
       inherit clean lib;
       rulesetEntry = import ../lib/ruleset-entry.nix {

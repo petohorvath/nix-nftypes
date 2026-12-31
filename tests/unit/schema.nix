@@ -956,12 +956,12 @@ let
     };
 
   /*
-    Element statements: nft lists an element's `counter`, `quota`,
-    `limit`, or `last` beside its value (json.c set_elem_expr_json), in a
-    set's or map's elements and in a rule's anonymous set alike. Its JSON
-    parser reads only `val`, `timeout`, `expires`, and `comment`
-    (json_parse_set_elem_expr), so an input command takes `elemBody`,
-    which rejects them, and Read-back takes `elemReadBackBody`.
+    Element statements: nft lists an element's Stateful statement beside
+    its value (json.c set_elem_expr_json), in a set's or map's elements
+    and in a rule's anonymous set alike. Its JSON parser reads only `val`,
+    `timeout`, `expires`, and `comment` (json_parse_set_elem_expr), so an
+    input command takes `elemBody`, which rejects them, and Read-back
+    takes `elemReadBackBody`.
   */
   elementStatementTests =
     let
@@ -969,25 +969,11 @@ let
         family = "ip";
         table = "t";
       };
-      statementsByKey = {
-        counter = {
-          packets = 1;
-          bytes = 2;
-        };
-        quota = {
-          val = 100;
-          val_unit = "bytes";
-        };
-        limit = {
-          rate = 5;
-          per = "second";
-        };
-        last.used = 1200;
-      };
+      inherit (helpers.elementStatements) samples tags;
       element = key: {
         elem = {
           val = "10.0.0.1";
-          ${key} = statementsByKey.${key};
+          ${key} = samples.${key};
         };
       };
       rule = key: {
@@ -1058,7 +1044,7 @@ let
           };
         };
       };
-      keys = builtins.attrNames statementsByKey;
+      keys = builtins.attrNames samples;
       ruleset = command: { nftables = [ command ]; };
     in
     lib.listToAttrs (
@@ -1067,15 +1053,19 @@ let
         lib.mapAttrsToList (
           name: command:
           lib.nameValuePair
-            "testInputRejectsElementStatement_${lib.replaceStrings [ " " ] [ "_" ] name}_${key}"
+            "testInputRejectsElementStatement_${lib.replaceStrings [ " " ] [ "_" ] "${name}_${key}"}"
             {
               expr = builtins.deepSeq (helpers.validate nftlib.types.ruleset (ruleset command)) null;
-              expectedError.msg = "is not of type `element body without counter, quota, limit, or last[^']*Read-back";
+              expectedError.msg = "is not of type `element body without counter, ct count, last, limit, or quota[^']*Read-back";
             }
         ) (inputCommands key)
       ) keys
     )
     // {
+      testElementStatementSamplesCoverEveryTag = {
+        expr = keys;
+        expected = tags;
+      };
       testReadBackAcceptsElementStatements = {
         expr = map (
           key:
@@ -1102,6 +1092,18 @@ let
           key: helpers.validates nftlib.types.expressionBodies.elemReadBackBody (element key).elem
         ) keys;
         expected = map (_: true) keys;
+      };
+      # nft lists an element's statement inline, never as a Reference to
+      # a named object, which is no Stateful statement.
+      testElementReadBackBodyRejectsReferences = {
+        expr = map (
+          key:
+          helpers.validates nftlib.types.expressionBodies.elemReadBackBody {
+            val = "10.0.0.1";
+            ${key} = "name";
+          }
+        ) keys;
+        expected = map (_: false) keys;
       };
       # `types.expression` is the input expression: its element takes
       # `elemBody`.
@@ -2453,6 +2455,15 @@ textDriftTests
             elem = {
               val = "10.0.0.4";
               last.used = 1200;
+            };
+          }
+          {
+            elem = {
+              val = "10.0.0.5";
+              "ct count" = {
+                val = 3;
+                inv = true;
+              };
             };
           }
         ];

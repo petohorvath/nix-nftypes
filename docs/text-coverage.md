@@ -157,8 +157,8 @@ nft's JSON parser ignores these fields, although `nft list` shows them for a
 ruleset loaded through text:
 
 - a set or map `comment`;
-- an element statement: the `counter`, `quota`, `limit`, or `last` key that
-  nft lists beside an element's `val`, or a raw `stmt` list.
+- an element statement: the `counter`, `quota`, `limit`, `ct count`, or `last`
+  key that nft lists beside an element's `val`, or a raw `stmt` list.
 
 The schema accepts the comment and the listed element keys as Read-back
 shapes, and input commands reject both. Text would load them while

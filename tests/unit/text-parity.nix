@@ -441,7 +441,7 @@ let
     lib.mapAttrs'
       (
         key: value:
-        lib.nameValuePair "testElementStatementRefused_${key}" {
+        lib.nameValuePair "testElementStatementRefused_${lib.replaceStrings [ " " ] [ "_" ] key}" {
           expr = one {
             add.element = {
               family = "ip";
@@ -460,19 +460,12 @@ let
           expectedError.msg = helpers.refusals.jsonIgnored "element ${key}";
         }
       )
-      {
-        counter = {
-          packets = 1;
-          bytes = 2;
-        };
-        quota.val = 100;
-        limit = {
-          rate = 5;
-          per = "second";
-        };
-        last.used = 1200;
-        stmt = [ { counter = null; } ];
-      };
+      (
+        helpers.elementStatements.samples
+        // {
+          stmt = [ { counter = null; } ];
+        }
+      );
 in
 {
   # ---- line endings ---------------------------------------------------
@@ -1601,6 +1594,26 @@ in
       };
     };
     expectedError.msg = helpers.refusals.jsonIgnored "element counter";
+  };
+
+  # A misspelt element field throws instead of being dropped.
+  testElementUnknownFieldThrows = {
+    expr = one {
+      add.element = {
+        family = "ip";
+        table = "t";
+        name = "s";
+        elem = [
+          {
+            elem = {
+              val = "10.0.0.1";
+              tiemout = 3;
+            };
+          }
+        ];
+      };
+    };
+    expectedError.msg = "unexpected argument 'tiemout'";
   };
 
   # `nft -s` lists a stateless counter as null; like JSON, text drops it.

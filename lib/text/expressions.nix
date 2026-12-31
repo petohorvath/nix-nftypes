@@ -23,6 +23,7 @@
   context,
   primitives,
   nftSafeScalar,
+  statefulStatementTags,
 }:
 
 let
@@ -478,48 +479,45 @@ let
 
   renderTunnelExpr = _ctx: body: "tunnel ${safeToken "tunnel key" body.key}";
 
-  # Element with options (used inside set element lists). The renderer for
-  # bare elements is renderSetElementIn, which dispatches to this when the
-  # value is `{ elem = { ... } }`.
-  #
-  # nft's JSON parser ignores element statements, both the keys nft lists
-  # (`counter`, `quota`, `limit`, `last`) and a `stmt` list, while text
-  # would load them, so they are refused (ADR 0010).
-  renderElemIn =
+  # An element without statements. The pattern stays closed, so a misspelt
+  # field throws instead of being dropped.
+  renderPlainElemIn =
     slot: ctx:
     {
       val,
       timeout ? null,
       expires ? null,
       comment ? null,
-      counter ? null,
-      quota ? null,
-      limit ? null,
-      last ? null,
-      stmt ? null,
     }:
+    renderValueIn slot (resetPrec ctx) val
+    + lib.optionalString (timeout != null) " timeout ${safeToken "element timeout" timeout}s"
+    + lib.optionalString (expires != null) " expires ${safeToken "element expires" expires}s"
+    + lib.optionalString (
+      comment != null
+    ) " comment ${primitives.quoteString "element comment" comment}";
+
+  # The keys that hold an element's statements: the Stateful statement
+  # tags, as nft lists them, and a raw `stmt` list.
+  refusedElemKeys = statefulStatementTags ++ [ "stmt" ];
+
+  /*
+    Element with options (used inside set element lists). The renderer for
+    bare elements is renderSetElementIn, which dispatches to this when the
+    value is `{ elem = { ... } }`.
+
+    nft's JSON parser ignores element statements, while text would load
+    them, so they are refused (ADR 0010). A null one is unset, and is
+    dropped as JSON drops it.
+  */
+  renderElemIn =
+    slot: ctx: body:
     let
-      statementKeys = lib.attrNames (
-        lib.filterAttrs (_: value: value != null) {
-          inherit
-            counter
-            last
-            limit
-            quota
-            stmt
-            ;
-        }
-      );
+      statementKeys = builtins.filter (key: (body.${key} or null) != null) refusedElemKeys;
     in
     if statementKeys != [ ] then
       primitives.refuseJsonIgnored "element ${builtins.head statementKeys}"
     else
-      renderValueIn slot (resetPrec ctx) val
-      + lib.optionalString (timeout != null) " timeout ${safeToken "element timeout" timeout}s"
-      + lib.optionalString (expires != null) " expires ${safeToken "element expires" expires}s"
-      + lib.optionalString (
-        comment != null
-      ) " comment ${primitives.quoteString "element comment" comment}";
+      renderPlainElemIn slot ctx (removeAttrs body refusedElemKeys);
 
   renderElem = renderElemIn plainSlot;
 
