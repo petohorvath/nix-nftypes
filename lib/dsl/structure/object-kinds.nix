@@ -1,7 +1,8 @@
 /*
   Single source of truth for the DSL's object-kind registry — the table
-  both `commands.nix` (top-level `create.<kind>`/`delete.<kind>`/… builders)
-  and lib/table.nix (table preparation and rendering) read to map each
+  `declared-body.nix` (what `add`, `create`, and a Table tree declare),
+  `commands.nix` (the `create.<kind>`/`delete.<kind>`/… builders), and
+  lib/table.nix (table preparation and rendering) read to map each
   kind's DSL surface to its JSON command tag, the schema submodule used
   for evalModules validation, and the DSL-key → JSON-key rename function
   applied to user bodies before validation.
@@ -12,7 +13,9 @@
   pluralization is per-entry and explicit because the irregular forms
   don't follow a single rule.
 
-  Two callers transform the table differently:
+  The callers transform the table differently:
+    - `declared-body.nix` keeps the singular keys and adds the same four
+      kinds as `commands.nix`.
     - `commands.nix` keys by singular (`addObjectKinds.set`), and adds
       `table` / `chain` / `rule` / `element` itself since those aren't
       table-tree kinds (chains live under `chains.<name>` and rules under

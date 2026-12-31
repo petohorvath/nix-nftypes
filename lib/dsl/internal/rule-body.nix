@@ -9,8 +9,9 @@
 
   - `ruleEntry location entry`: a Table tree's rule entry, a list of
     statements or `{ statements; comment?; }`. The tree lists a chain's
-    rules in order, so an entry's `index` throws. Returns the JSON rule
-    body.
+    rules in order, so an entry's `index` throws. Returns the DSL body
+    `ruleBody` takes. Its `statements` throws, in the entry's own terms,
+    only when read, so a caller can check the other fields first.
   - `ruleBody location body`: a rule command's body. Returns the JSON rule
     body.
 
@@ -76,26 +77,34 @@ let
     else if checked.statements == [ ] then
       malformed "a rule with no statements"
     else
-      rename.rule location (
-        requireBody location (checked // { statements = checkStatements checked.statements; })
-      );
+      requireBody location (checked // { statements = checkStatements checked.statements; });
 in
 {
   ruleEntry =
     location: entry:
-    if builtins.isAttrs entry && entry ? index then
-      fail (within location [ "index" ])
-        "a Table tree lists a chain's rules in order, so a rule takes no `index`; order the rules in the list, or place one with `add.rule` or `insert.rule` and its `index`"
-    else
-      check {
+    let
+      body = if builtins.isList entry then { statements = entry; } else entry;
+      checked = check {
         expected = "a list of statements or a rule body with them in `statements`";
         example = "[ dsl.drop ]";
         statementPath = lib.optional (!builtins.isList entry) "statements";
-      } location (if builtins.isList entry then { statements = entry; } else entry);
+      } location body;
+    in
+    if builtins.isAttrs entry && entry ? index then
+      fail (within location [ "index" ])
+        "a Table tree lists a chain's rules in order, so a rule takes no `index`; order the rules in the list, or place one with `add.rule` or `insert.rule` and its `index`"
+    else if builtins.isAttrs body then
+      body // { inherit (checked) statements; }
+    else
+      checked;
 
-  ruleBody = check {
-    expected = "a rule body with a list of statements in `statements`";
-    example = "statements = [ dsl.drop ]";
-    statementPath = [ "statements" ];
-  };
+  ruleBody =
+    location: body:
+    rename.rule location (
+      check {
+        expected = "a rule body with a list of statements in `statements`";
+        example = "statements = [ dsl.drop ]";
+        statementPath = [ "statements" ];
+      } location body
+    );
 }

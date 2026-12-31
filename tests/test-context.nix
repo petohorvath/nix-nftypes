@@ -43,6 +43,18 @@ let
     # defence-in-depth checks are pinned independently of the public API.
     internal = {
       inherit nftSafeIfname nftSafeScalar;
+      # What `add`, `create`, and a Table tree declare, each body at a
+      # location of the test's choosing.
+      dslDeclaredBody = import ../lib/dsl/structure/declared-body.nix {
+        inherit lib;
+        # `nftlib.compatibility` lacks the variant that takes a location.
+        compatibility = import ../lib/compatibility.nix {
+          inherit lib;
+          inherit (nftlib) enums;
+        };
+        objects = nftlib.types.objectBodies;
+      };
+      dslLocation = import ../lib/dsl/internal/location.nix { inherit lib; };
       dslMergeDisjoint = import ../lib/dsl/internal/merge-disjoint.nix { inherit lib; };
       # The object-kind registry, so a test covers every kind a table tree
       # holds without repeating the registry.
