@@ -199,7 +199,7 @@ let
     };
 
   # The inline forms of the stateful statements; their bodies below add
-  # the reference forms, and `statefulStatement` takes these alone.
+  # the reference forms, and `statefulBodiesByTag` holds these alone.
   counterInline = internal.discriminatedSubmodule {
     requireKeys = [
       "packets"
@@ -341,6 +341,17 @@ let
     };
   };
 
+  # Tag → inline body of each Stateful statement. The one list of their
+  # tags: `statefulStatement`, the keys of a Read-back element, and the text
+  # renderer's Refusal of them all read it.
+  statefulBodiesByTag = {
+    counter = types.either nullLiteral counterInline;
+    quota = quotaInline;
+    limit = limitInline;
+    "ct count" = ctCountInline;
+    last = types.either nullLiteral lastInline;
+  };
+
   /*
     A Stateful statement, as nft's `STMT_F_STATEFUL` marks one: an inline
     counter, quota, limit, ct count, or last. The `stmt` of a set, a map,
@@ -352,22 +363,12 @@ let
     meter bodies, which overflowed the stack when NixOS rendered the
     documentation of a statement-typed option.
   */
-  statefulStatement =
-    let
-      bodiesByTag = {
-        counter = types.either nullLiteral counterInline;
-        quota = quotaInline;
-        limit = limitInline;
-        "ct count" = ctCountInline;
-        last = types.either nullLiteral lastInline;
-      };
-    in
-    internal.restrictedUnion {
-      api = "statefulStatement";
-      noun = "statement";
-      label = "stateful statement";
-      inherit bodiesByTag;
-    } (builtins.attrNames bodiesByTag);
+  statefulStatement = restrictedUnion {
+    api = "statefulStatement";
+    noun = "statement";
+    label = "stateful statement";
+    bodiesByTag = statefulBodiesByTag;
+  } (builtins.attrNames statefulBodiesByTag);
 
   # A vmap's data: a named map, or an anonymous map whose values are
   # verdicts.
@@ -818,7 +819,7 @@ let
 in
 {
   inherit (bodies) bodiesByTag statement statementOf;
-  inherit statefulStatement;
+  inherit statefulBodiesByTag statefulStatement;
   # The DSL's match operators tell a swapped match apart with it.
   inherit isKeySide;
   all = removeAttrs bodies [

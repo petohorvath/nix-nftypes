@@ -125,15 +125,15 @@ strips. `jump` and `goto` take `verdictTargetBody`, the same type as
 their body with `types.nullLiteral`.
 
 `types.expressionBodies` holds two element bodies. nft lists an element's
-`counter`, `quota`, `limit`, or `last` statement as a key beside its `val`, in
-a set's or map's elements and in a rule's anonymous set alike, but its JSON
-parser reads only `val`, `timeout`, `expires`, and `comment`:
+`counter`, `quota`, `limit`, `ct count`, or `last` statement as a key beside its
+`val`, in a set's or map's elements and in a rule's anonymous set alike, but its
+JSON parser reads only `val`, `timeout`, `expires`, and `comment`:
 
 - `elemBody` takes those four fields. Input commands, and `types.expression`,
   take it, so an `add set` whose element carries a counter fails `validate`.
-- `elemReadBackBody` adds the four statement keys. `types.readBackObject`
-  takes it for a listed set, map, element, or rule, so the Read-back of a set
-  with counters validates.
+- `elemReadBackBody` adds the five statement keys, each with the statement's
+  inline body, never a Reference. `types.readBackObject` takes it for a listed
+  set, map, element, or rule, so the Read-back of a set with counters validates.
 
 A schema type can type a NixOS option that several modules define. A rule
 across a body's fields, such as a delete Selector's one of `name` and
@@ -293,11 +293,12 @@ that build one form of a body take that form only: `expr.payloadRaw`,
 checks its name itself.
 
 `expr.elem` takes `val`, `timeout`, `expires`, and `comment`, the fields of
-`types.expressionBodies.elemBody`. An element goes in a set, as a member or in
-a map member's pair, or in `setStmt` and `mapStmt`; anywhere else in a match's
-right side or a mangle value it throws, since nft aborts or fails on one there. nft lists an element's `counter`, `quota`,
-`limit`, or `last` beside its value, but its JSON parser ignores them, so
-`expr.elem` rejects them as unknown options.
+`types.expressionBodies.elemBody`. An element goes in a set, as a member or in a
+map member's pair, or in `setStmt` and `mapStmt`; anywhere else in a match's
+right side or a mangle value it throws, since nft aborts or fails on one there.
+nft lists an element's `counter`, `quota`, `limit`, `ct count`, or `last` beside
+its value, but its JSON parser ignores them, so `expr.elem` rejects them as
+unknown options.
 
 Top-level match helpers include:
 

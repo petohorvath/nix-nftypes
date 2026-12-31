@@ -7,6 +7,8 @@ let
   inherit (nftlib) validate;
   clean = import ../../lib/clean.nix { inherit lib; };
 
+  tagsOf = import ./tags-of.nix;
+
   # False on any type error; `validate` already forces every check.
   validates = valueType: value: evalSucceeds (validate valueType value);
 
@@ -75,7 +77,11 @@ in
 
   # The tags of a tagged union, or of the tagged unions among a `oneOf`'s
   # branches.
-  tagsOf = import ./tags-of.nix;
+  inherit tagsOf;
+
+  # A sample of each Stateful statement nft lists beside an element's
+  # value; see element-statements.nix.
+  elementStatements = import ./element-statements.nix { inherit nftlib tagsOf; };
 
   # The source-provenance tests for one provenance record.
   sourceProvenanceTests = import ./source-provenance.nix { inherit lib; };
