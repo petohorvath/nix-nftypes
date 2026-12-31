@@ -163,6 +163,12 @@ in
         };
       }
       { last.used = true; }
+      {
+        "ct count" = {
+          val = 3;
+          inv = true;
+        };
+      }
     ];
   };
 

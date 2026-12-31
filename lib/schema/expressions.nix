@@ -3,12 +3,12 @@
   internal,
   primitives,
   # Lazy reference to the sibling `statements` module. Only
-  # `.bodiesByTag` is consumed (by the statement keys of `elemReadBackBody`),
-  # and the access is deferred until value validation, breaking what would
-  # otherwise be a load-order cycle: `statements.nix` already imports from
-  # this file (statements consume `expr`), so a direct import in the other
-  # direction would deadlock. `lib/default.nix` ties the knot via
-  # mutually-recursive let bindings.
+  # `.statefulBodiesByTag` is consumed (by the statement keys of `elemBody`
+  # and `elemReadBackBody`), and the access is deferred until one of those
+  # types is used, breaking what would otherwise be a load-order cycle:
+  # `statements.nix` already imports from this file (statements consume
+  # `expr`), so a direct import in the other direction would deadlock.
+  # `lib/default.nix` ties the knot via mutually-recursive let bindings.
   statements,
 }:
 
@@ -79,14 +79,9 @@ let
     "ip6 daddr"
   ];
 
-  # The statements nft lists beside an element's value (json.c
-  # set_elem_expr_json).
-  elemStatementKeys = [
-    "counter"
-    "quota"
-    "limit"
-    "last"
-  ];
+  # The keys nft lists beside an element's value: its Stateful statement
+  # (json.c set_elem_expr_json).
+  elemStatementKeys = builtins.attrNames statements.statefulBodiesByTag;
 
   /*
     Fixed-point recursion so bodies and the top-level `expression` type can
@@ -531,14 +526,14 @@ let
       elemReadBackBody = submodule {
         options =
           elemOptions
-          // lib.genAttrs elemStatementKeys (
-            tag:
+          // lib.mapAttrs (
+            tag: body:
             mkOption {
-              type = types.nullOr statements.bodiesByTag.${tag};
+              type = types.nullOr body;
               default = null;
               description = "element ${tag} statement, as nft lists it";
             }
-          );
+          ) statements.statefulBodiesByTag;
       };
 
       verdictTargetBody = submodule {

@@ -79,6 +79,7 @@ let
       nftSafeString
       prepareRuleset
       ;
+    statefulStatementTags = builtins.attrNames statements.statefulBodiesByTag;
   };
   tables = import ./table.nix {
     inherit compatibility lib text;

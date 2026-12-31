@@ -1121,6 +1121,14 @@ rec {
                 }
               ] "10.0.0.3";
               seen = withStatements [ { last = null; } ] "10.0.0.4";
+              connectionLimited = withStatements [
+                {
+                  "ct count" = {
+                    val = 3;
+                    inv = true;
+                  };
+                }
+              ] "10.0.0.6";
               both = withStatements [
                 { counter = null; }
                 { inherit quota; }
@@ -2978,6 +2986,11 @@ rec {
             type ipv4_addr
             last
             elements = { 10.0.0.4 last used 1s }
+          }
+          set connection-limited {
+            type ipv4_addr
+            ct count over 3
+            elements = { 10.0.0.5 ct count over 3 }
           }
         }
       '';

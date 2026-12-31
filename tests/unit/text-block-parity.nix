@@ -146,7 +146,7 @@ in
         };
       }
     );
-    expectedError.msg = "sets\\.s\\.elem.*is not of type `element body without counter, quota, limit, or last";
+    expectedError.msg = "sets\\.s\\.elem.*is not of type `element body without counter, ct count, last, limit, or quota";
   };
 
   # ---- empty input ---------------------------------------------------

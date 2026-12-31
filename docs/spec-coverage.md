@@ -282,10 +282,10 @@ it, input commands, the DSL's builders, and a Table tree reject it, and the text
 renderer refuses it in a raw attrset, because text would load it. The `set-comment-ignored-on-json` case of
 `integration-nft-misbehaviour` asserts that nft still ignores it.
 
-Element statements are a Read-back shape too: nft lists each element's stateful
-statement as a `counter`, `quota`, `limit`, or `last` key beside its `val`, but
-its JSON parser reads only `val`, `timeout`, `expires`, and `comment`, in
-nftables 1.1.6 and 1.1.7. JSON input drops the statements, both those keys and a
+Element statements are a Read-back shape too: nft lists each element's Stateful
+statement as a `counter`, `quota`, `limit`, `ct count`, or `last` key beside its
+`val`, but its JSON parser reads only `val`, `timeout`, `expires`, and
+`comment`, in nftables 1.1.6 and 1.1.7. JSON input drops the statements, both those keys and a
 `stmt` list, while text loads them when the set declares the same statement.
 Read-back accepts the listed keys through `elemReadBackBody`, input commands
 reject them through `elemBody`, no element takes a `stmt` list, and the text

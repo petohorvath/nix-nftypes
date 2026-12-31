@@ -513,11 +513,20 @@ in
                   last.used = 1000;
                 };
               }
+              {
+                elem = {
+                  val = "10.0.0.6";
+                  "ct count" = {
+                    val = 3;
+                    inv = true;
+                  };
+                };
+              }
             ];
           })
         ];
       inspect = "nft list table ip t";
-      misbehaviour = "table ip t {\n\tset c {\n\t\ttype ipv4_addr\n\t\tcounter\n\t\telements = { 10.0.0.1 counter packets 0 bytes 0,\n\t\t\t     10.0.0.2 counter packets 0 bytes 0 }\n\t}\n\n\tset o {\n\t\ttype ipv4_addr\n\t\telements = { 10.0.0.3, 10.0.0.4,\n\t\t\t     10.0.0.5 }\n\t}\n}\n";
+      misbehaviour = "table ip t {\n\tset c {\n\t\ttype ipv4_addr\n\t\tcounter\n\t\telements = { 10.0.0.1 counter packets 0 bytes 0,\n\t\t\t     10.0.0.2 counter packets 0 bytes 0 }\n\t}\n\n\tset o {\n\t\ttype ipv4_addr\n\t\telements = { 10.0.0.3, 10.0.0.4,\n\t\t\t     10.0.0.5, 10.0.0.6 }\n\t}\n}\n";
     }
     /*
       nft 1.1.6's JSON parser ignores a handle on `add rule`, so the rule

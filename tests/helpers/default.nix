@@ -77,6 +77,13 @@ in
   # branches.
   tagsOf = import ./tags-of.nix;
 
+  # A sample of each Stateful statement nft lists beside an element's
+  # value; see element-statements.nix.
+  elementStatements = import ./element-statements.nix {
+    inherit nftlib;
+    tagsOf = import ./tags-of.nix;
+  };
+
   # The source-provenance tests for one provenance record.
   sourceProvenanceTests = import ./source-provenance.nix { inherit lib; };
 
