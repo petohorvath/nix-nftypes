@@ -10,11 +10,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Isolate `nix-unit` and `treefmt-nix` in `dev/_inputs/flake.nix` through `partitions.dev.extraInputsFlake` so consumers no longer lock or fetch development inputs.
 - `types.expressionBodies.elemReadBackBody` takes only the inline form of an element's statement, as nft lists it. It also took a Reference, such as `counter = "name"`, which nft never lists for an element.
+- The text renderers refuse an unsafe name in a bare `"@name"` expression with the Refusal that `setStmt`, `mapStmt`, and `flow` references raise, instead of the one for scalar strings. They refuse an unsafe string in an `add element` command, whose set type they can't see, with the Refusal for a string that text would misread.
 
 ### Fixed
 
 - `types.ruleset` validates the Read-back of a set or map whose elements carry a `ct count`, which nft lists as a key beside the element's `val`. It rejected the key as unknown.
 - Text refuses an element's `ct count`, naming the field (`element ct count`), as it refuses every other element statement. It failed with Nix's unexpected-argument error.
+- The text renderers refuse `"@"`, a Reference without a name, in an expression. They wrote it as is, which nft rejects.
+- The text renderers refuse a set or map reference spelled `{ set = "@name"; }` whose name is a keyword after `@`, such as `ll`, as they do for `"@name"`. They wrote it as is, which nft rejects.
+- Text writes a space between a NAT address and its port when an expression that isn't a plain string ends in a number or an address, as in `dnat to 2001:db8::1 | ::2 :80`. nft read the port as the last part of the address.
+- Text writes a range whose low end is a name with spaces, as `ssh - telnet`. nft read `ssh-telnet` as one name.
+
+### Security
+
+These entries affect 0.1.0 and 0.2.0, for a ruleset that takes a value from untrusted input and is loaded as text. The schema accepts such a value, except an enum value and a datatype that is no string, which reach text only in a raw attrset; `toJson` is not affected.
+
+- The text renderers write a string bare only when nft's lexer reads all of it as one token. They refused only whitespace and some punctuation, and the lexer needs no whitespace between tokens, so one string could load as a value, a further match, and a verdict. The rule covers a string expression, a protocol, field, option, or key name, an enum value, and a datatype. Strings that text loaded and nft's JSON parser rejects are refused too: build `syn|ack` with `expr.bitOr`, and give a NAT target such as `10.0.0.1:80` as `addr` and `port`. A raw set or map `type` list that holds a value other than a string is refused as well; it was joined unchecked.
+- The text renderers refuse a set, map, or flowtable reference unless nft's lexer reads its name as one name: a letter, `_`, or `.`, then letters, digits, `/`, `-`, `_`, and `.`. Other names could load as a shorter reference and further clauses. This includes names that `expr.setRef`, `expr.map`, `vmap`, and `flow` take.
+- The text renderers refuse a value that would merge with the `:`, `-`, or `/` they write next to it, at any depth of an expression: a NAT port that starts with a `:`-separated value, a NAT address that ends in one with a single `:`, a name or `"@name"` as a prefix's address, and `"@name"` as a range's low end. Text loaded an address, a port, or another set's name that the ruleset didn't hold.
+- The text renderers refuse a word that nft's text doesn't take where it stands, since it could complete the clause before it and start a statement. A payload protocol, a tunnel, an extension header, and the field of a header or option must be one nft knows. In a raw attrset, the same goes for a match operator, a ct direction, an `rt` family, and a synproxy flag, and a match's left side or a mangle's key can't be a lone word, a set, or a reference. nft's JSON parser rejects each of these.
+- The text renderers check the name in a set or map reference spelled `{ set = "@name"; }`. They wrote it unchecked in every expression position, such as a match, a `vmap`, or a map lookup, so a name with a newline could add nft commands to the ruleset, such as a chain with `policy accept`. In 0.1.0, `expr.setRef` built this spelling itself; in 0.2.0 only a hand-written one has it.
 
 ## [0.2.0] - 2026-10-30
 

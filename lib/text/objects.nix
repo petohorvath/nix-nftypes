@@ -108,17 +108,16 @@ let
     else
       primitives.safeName position "${what} name" body.name;
 
-  # SECURITY-CRITICAL: a string datatype renders bare into the set/map
-  # `type <X>` clause; a list renders bare joined with ` . `. An unsafe
-  # byte in the name either ends the `type` clause early (`;`, `}`,
-  # newline) and lets the trailing bytes parse as fresh nft commands,
-  # or splits the token in ways that corrupt the parse. The legitimate
-  # datatype set is identifier-shaped (`ipv4_addr`, `inet_service`,
-  # `ifname`, …), so the shared `nft-safe-scalar` predicate captures
-  # exactly the safe datatypes.
+  /*
+    SECURITY-CRITICAL: a string datatype renders bare into the set/map
+    `type <X>` clause; a list renders bare joined with ` . `. nft's
+    datatypes are names (`ipv4_addr`, `inet_service`, `ifname`, …), so
+    each must be a string that its lexer reads as one name: what follows
+    the name would parse as further nft syntax, such as another chain.
+  */
   assertSafeDatatype =
     field: name:
-    if !(builtins.isString name) || nftSafeScalar.isSafe name then
+    if builtins.isString name && nftSafeScalar.isName name then
       true
     else
       primitives.refuse
@@ -126,7 +125,7 @@ let
           inherit field;
           value = name;
         }
-        "refusing to render a set/map datatype that contains a character unsafe for nft's `type <X>` clause. The renderer emits the value bare (or joined with ` . ` for concatenated keys), so an unsafe byte either truncates the clause or splits the token — at table scope a newline + `add chain …` payload silently appends an attacker-controlled chain. The shared predicate (lib/nft-safe-scalar.nix) excludes whitespace, ',', ';', '{', '}', '\"', '\\', '#', and control characters; legitimate nft datatypes are identifier-shaped and pass cleanly.";
+        "refusing to render a set/map datatype that nft's lexer doesn't read as one name. The renderer emits the value bare into a `type <X>` clause (or joined with ` . ` for concatenated keys), and the lexer ends a name at the first byte that can't continue it, so the rest would load as further nft syntax, such as another chain. A datatype is one name, such as `ipv4_addr`.";
 
   # Render a datatype: string → "ipv4_addr"; list → "ipv4_addr . port".
   renderDatatype =
@@ -560,11 +559,8 @@ let
     _ctx: body:
     let
       # `policy` is `attrsOf ints.unsigned` in the schema, so keys are
-      # arbitrary strings. They render bare into `policy = { <k>: <v>, … }`
-      # — a `;` / `}` / newline in a key would terminate the clause and
-      # let trailing bytes parse as fresh nft commands. Connection-state
-      # names (`established`, `close_wait`, `time_wait`, …) are
-      # identifier-shaped and pass `safeToken` cleanly.
+      # arbitrary strings. They render bare, so each must be a single token
+      # (`safeToken`), as the connection states (`established`, …) are.
       policyLine =
         if (body.policy or null) == null then
           [ ]

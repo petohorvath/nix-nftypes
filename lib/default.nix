@@ -11,7 +11,7 @@ let
   internal = import ./schema/internal.nix { inherit lib; };
   nftSafeString = import ./nft-safe-string.nix { };
   nftSafeIfname = import ./nft-safe-ifname.nix { };
-  nftSafeScalar = import ./nft-safe-scalar.nix { };
+  nftSafeScalar = import ./nft-safe-scalar.nix { inherit lib; };
   nftSafeLogPrefix = import ./nft-safe-log-prefix.nix { inherit nftSafeString; };
   primitives = import ./schema/primitives.nix {
     inherit

@@ -5,24 +5,31 @@
   ...
 }:
 
-# Regression coverage for the named-reference injection class.
-# Three statement kinds carry an `@<name>` reference to a pre-declared
-# object, rendered bare into the output:
-#
-#   set    statement → `<op> @<set>  { … }`
-#   map    statement → `<op> @<map>  { … }`
-#   flow   statement → `flow <op> @<flowtable>`
-#
-# Pre-fix, an unsafe byte in the name truncated the statement and
-# dropped a fresh `add chain` payload into the rendered text that
-# `nft -f` parsed as a real chain at attacker-chosen priority.
-#
-# Renderer-level fix: each reference flows through `namedReference`
-# (lib/text/primitives.nix), which refuses one without its `@` and
-# checks the name with `safeToken`. The shared `nft-safe-scalar`
-# predicate accepts the identifier-shaped subset of bytes legitimate
-# object names use; it rejects whitespace, nft-grammar
-# metacharacters, and control characters.
+/*
+  Regression coverage for the named-reference injection class. A rule
+  carries an `@<name>` reference to a pre-declared object, rendered bare
+  into the output, in a statement:
+
+    set    statement → `<op> @<set>  { … }`
+    map    statement → `<op> @<map>  { … }`
+    flow   statement → `flow <op> @<flowtable>`
+
+  or in an expression, as `"@<name>"` or `{ set = "@<name>"; }`, which
+  nft's JSON parser reads alike:
+
+    match      → `<left> <op> @<set>`
+    vmap       → `<key> vmap @<map>`
+    map lookup → `<key> map @<map>`
+    element    → `{ @<set> }`
+
+  Pre-fix, an unsafe byte in the name truncated the statement and dropped
+  a fresh `add chain` payload into the rendered text that `nft -f` parsed
+  as a real chain at attacker-chosen priority.
+
+  Every reference flows through `namedReference`
+  (lib/text/primitives.nix), which refuses one without its `@`, a name
+  that nft's lexer doesn't read as one name, and a keyword.
+*/
 
 let
   inherit (nftlib) dsl toTextPretty;
@@ -112,6 +119,12 @@ let
     space = "blocked extra";
     hash = "blocked#";
     comma = "blocked,extra";
+    # nft's lexer ends the name at `(` and needs no whitespace after it, so
+    # this loaded as a further match and a verdict.
+    clause = "blocked(mark)>=0accept";
+    operator = "blocked|1";
+    leadingDigit = "1blocked";
+    concatenationOperator = ".";
   };
 
   goodInputs = {
@@ -210,5 +223,159 @@ let
         expectedError.msg = refusal fieldOf.${surface};
       };
     }) (rawStatements "@");
+
+  sourceAddress.payload = {
+    protocol = "ip";
+    field = "saddr";
+  };
+
+  # The expression positions that take a reference: the statement that
+  # holds it, and the text of that statement before and after it.
+  expressionSurfaces = {
+    match = {
+      statementOf = reference: {
+        match = {
+          op = "==";
+          left = sourceAddress;
+          right = reference;
+        };
+      };
+      before = "ip saddr == ";
+      after = "";
+    };
+    vmap = {
+      statementOf = reference: {
+        vmap = {
+          key = sourceAddress;
+          data = reference;
+        };
+      };
+      before = "ip saddr vmap ";
+      after = "";
+    };
+    mapLookup = {
+      statementOf = reference: {
+        mangle = {
+          key.meta.key = "mark";
+          value.map = {
+            key = sourceAddress;
+            data = reference;
+          };
+        };
+      };
+      before = "meta mark set ip saddr map ";
+      after = "";
+    };
+    element = {
+      statementOf = reference: {
+        match = {
+          op = "==";
+          left = sourceAddress;
+          right.set = [ reference ];
+        };
+      };
+      before = "ip saddr == { ";
+      after = " }";
+    };
+  };
+
+  # The two spellings of a reference expression, and the field label a
+  # refusal of each names.
+  spellings = {
+    bare = {
+      referenceTo = name: "@${name}";
+      field = "expression";
+    };
+    wrapped = {
+      referenceTo = name: { set = "@${name}"; };
+      field = "set expression";
+    };
+  };
+
+  # One test per expression position, spelling, and input: `outcomeOf`
+  # gives the expected text, or the expected error, of a name.
+  genExpressionTests =
+    prefix: inputs: outcomeOf:
+    lib.pipe
+      {
+        surface = builtins.attrNames expressionSurfaces;
+        spelling = builtins.attrNames spellings;
+        input = builtins.attrNames inputs;
+      }
+      [
+        (lib.mapCartesianProduct (
+          {
+            surface,
+            spelling,
+            input,
+          }:
+          let
+            inherit (expressionSurfaces.${surface}) statementOf;
+            reference = spellings.${spelling}.referenceTo inputs.${input};
+          in
+          lib.nameValuePair "${prefix}_${surface}_${spelling}_${input}" (
+            {
+              expr = nftlib.toText (rawRule (statementOf reference));
+            }
+            // outcomeOf expressionSurfaces.${surface} spellings.${spelling} inputs.${input}
+          )
+        ))
+        lib.listToAttrs
+      ];
+
+  expressionRefusalTests =
+    genExpressionTests "testRendererRejects" (badInputs // { empty = ""; }) (
+      _surface: spelling: _name: { expectedError.msg = refusal spelling.field; }
+    )
+    // genExpressionTests "testRendererRejectsKeyword" { ll = "ll"; } (
+      _surface: spelling: _name: {
+        expectedError.msg = helpers.refusals.keywordName spelling.field;
+      }
+    );
+
+  # `last` is a keyword nft's parser takes as a name, and a name may hold
+  # a `/`.
+  expressionAcceptanceTests =
+    genExpressionTests "testRendererAccepts"
+      {
+        inherit (goodInputs)
+          bareName
+          withDigits
+          withDot
+          withHyphen
+          ;
+        last = "last";
+        withSlash = "a/b";
+      }
+      (
+        surface: _spelling: name: {
+          expected = "add rule inet fw input ${surface.before}@${name}${surface.after}\n";
+        }
+      );
+
+  # nft's JSON parser takes any name in either spelling, so the schema
+  # accepts a reference that only text refuses (ADR 0004, ADR 0010).
+  schemaTests = lib.mapAttrs' (
+    spelling:
+    { referenceTo, ... }:
+    lib.nameValuePair "testSchemaAcceptsNamesTextRefuses_${spelling}" {
+      expr = lib.genAttrs [
+        "ll"
+        "s x"
+        "s;x"
+      ] (name: helpers.validates nftlib.types.expression (referenceTo name));
+      expected = {
+        ll = true;
+        "s x" = true;
+        "s;x" = true;
+      };
+    }
+  ) spellings;
 in
-rejectionTests // acceptanceTests // prettyTests // rawTests
+rejectionTests
+// acceptanceTests
+// prettyTests
+// rawTests
+// expressionRefusalTests
+// expressionAcceptanceTests
+// schemaTests

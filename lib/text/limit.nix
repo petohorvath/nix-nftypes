@@ -26,8 +26,7 @@ let
       rateUnit = body.rate_unit or null;
       burstUnit = body.burst_unit or null;
       # A Raw attrset can hold any string in these bare units. Check each
-      # one, even an ignored burst unit, so parser metacharacters can't
-      # split the clause.
+      # one, even an ignored burst unit, so none can add to the clause.
       checkedBurstUnit = if burstUnit == null then null else safeToken "limit burst_unit" burstUnit;
       packetRate = rateUnit == null || rateUnit == "packets";
       rate = safeToken "limit rate" body.rate;

@@ -79,41 +79,95 @@ let
     A NAT address followed by `:<port>`. nft's lexer would read the port
     into an IPv6 address (`2001:db8::1:80` is one address), so an IPv6
     address, alone or as a range endpoint, goes in brackets. It would read
-    `/24:80` as one string, so a space ends a prefix.
+    `/24:80` as one string, so a space ends a prefix, and any other
+    expression that ends in a number or an address: brackets take a literal
+    only.
   */
   renderNatAddrBeforePort =
     ctx: addr:
     let
+      rendered = renderInnerExpression ctx addr;
       bracketIp6 =
         a:
         if builtins.isString a && lib.hasInfix ":" a then
           "[${renderInnerExpression ctx a}]"
         else
           renderInnerExpression ctx a;
+      endsInNumber = builtins.match "([^@]*-)?[0-9A-Fa-f:.]+" (primitives.lastWord rendered) != null;
     in
     if builtins.isString addr then
       bracketIp6 addr
     else if builtins.isAttrs addr && addr ? range then
-      lib.concatMapStringsSep "-" bracketIp6 addr.range
+      primitives.range "nat addr" (bracketIp6 (builtins.elemAt addr.range 0)) (
+        bracketIp6 (builtins.elemAt addr.range 1)
+      )
+      + optionalString (!lib.all builtins.isString addr.range) " "
     else if builtins.isAttrs addr && addr ? prefix then
-      "${renderInnerExpression ctx addr} "
+      "${rendered} "
     else
-      renderInnerExpression ctx addr;
+      rendered + optionalString endsInNumber " ";
+
+  # `:<port>`. nft's lexer would join a port that starts with a word
+  # holding a `:` to the one before it.
+  renderNatPort =
+    statement: ctx: port:
+    let
+      rendered = renderInnerExpression ctx port;
+    in
+    if lib.hasInfix ":" (builtins.head (lib.splitString " " rendered)) then
+      primitives.refuseMisreadNat "${statement} port" rendered
+    else
+      ":${rendered}";
 
   # Render the `to <addr>[:<port>]` or `to :<port>` clause shared by NAT-
   # family statements. addr can be null (port-only translation).
+  # `statement` names the statement in a Refusal's field.
   renderNatTo =
-    ctx: addr: port:
-    if addr == null && port == null then
+    statement: ctx: addr: port:
+    let
+      rendered = renderInnerExpression ctx addr;
+      # The part after a range's `-` is a token of its own.
+      lastToken = lib.last (lib.splitString "-" (primitives.lastWord rendered));
+    in
+    if addr != null && primitives.hasSingleColon lastToken then
+      primitives.refuseMisreadNat "${statement} addr" rendered
+    else if addr == null && port == null then
       ""
     else if port == null then
       " to ${renderInnerExpression ctx addr}"
     else
       " to "
       + (if addr == null then "" else renderNatAddrBeforePort ctx addr)
-      + ":${renderInnerExpression ctx port}";
+      + renderNatPort statement ctx port;
 
   # ---- per-tag renderers ----------------------------------------------
+
+  # nft's comparison operators. `set` would turn the match into a mangle.
+  renderMatchOperator = primitives.wordOf [
+    "!"
+    "=="
+    "!="
+    "<"
+    ">"
+    "<="
+    ">="
+  ] "match op";
+
+  /*
+    An expression that starts a statement: a match's left side or a
+    mangle's key. A lone word there, such as `counter`, could be a statement
+    of its own, and a reference or a set could end the one before it. nft's
+    JSON parser rejects all three.
+  */
+  renderStatementHead =
+    field: ctx: expression:
+    let
+      rendered = renderInnerExpression ctx expression;
+    in
+    if builtins.match "[^ ,]*" rendered != null || lib.hasPrefix "{" rendered then
+      primitives.refuseUnknownWord field rendered
+    else
+      rendered;
 
   # match: `<left> <op> <right>`. Only `in` is elided: nft's implicit
   # form is JSON `in` (an any-bit test on a bitmask), so JSON `==` must
@@ -127,10 +181,10 @@ let
       right,
     }:
     let
-      lhs = renderInnerExpression ctx left;
+      lhs = renderStatementHead "match left" ctx left;
       rhs = renderRightOf "match right" left (resetPrec ctx) right;
     in
-    if op == "in" then "${lhs} ${rhs}" else "${lhs} ${safeToken "match op" op} ${rhs}";
+    if op == "in" then "${lhs} ${rhs}" else "${lhs} ${renderMatchOperator op} ${rhs}";
 
   # counter: null → bare "counter"; str → named reference;
   # attrset → inline `counter packets P bytes B` (each optional).
@@ -155,15 +209,17 @@ let
   # mangle: `<key> set <value>`. The schema allows any expression for both
   # sides; payload/meta/ct mangling all flow through this shape.
   renderMangle =
-    ctx: { key, value }: "${renderInnerExpression ctx key} set ${renderInnerExpression ctx value}";
+    ctx:
+    { key, value }:
+    "${renderStatementHead "mangle key" ctx key} set ${renderInnerExpression ctx value}";
 
   # quota: str → named ref;
   # attrset → `quota [over] <val> <unit> [used <u> <unit>]`.
   # `inv = true` flips the implicit "until" to "over". Text needs each
   # unit, and JSON's default to bytes. `val_unit` and `used_unit` render
   # bare into the output, and a Raw attrset can hold any string there, so
-  # each flows through `safeToken` to reject parser-meta bytes that would
-  # otherwise terminate the statement.
+  # each flows through `safeToken`, which refuses one that isn't a single
+  # token.
   renderQuota =
     ctx: body:
     if isObjectRef body then
@@ -271,7 +327,10 @@ let
         else
           name;
     in
-    head + addressType + renderNatTo ctx addr port + renderNatFlags (lib.remove "netmap" flagItems);
+    head
+    + addressType
+    + renderNatTo "nat" ctx addr port
+    + renderNatFlags (lib.remove "netmap" flagItems);
 
   # masquerade/redirect — port-only NAT-family statements. Same body shape.
   renderMasquerade =
@@ -280,9 +339,7 @@ let
       port ? null,
       flags ? null,
     }:
-    name
-    + (if port == null then "" else " to :${renderInnerExpression ctx port}")
-    + renderNatFlags flags;
+    name + (if port == null then "" else " to ${renderNatPort name ctx port}") + renderNatFlags flags;
 
   # reject: `reject [with <type> [<expr>]]`. `tcp reset` is the one
   # type of two words.
@@ -301,8 +358,8 @@ let
   # set/map dynamic-update statement:
   # `<op> @<set> { <elem>[ : <data>] [stmt]* }`. The reference is stored
   # with its `@` and printed as is; `namedReference` refuses one without
-  # it, or with a byte outside the bare-token grammar (a newline and a
-  # trailing command would parse as a fresh nft command at rule scope).
+  # it, or whose name nft's lexer doesn't read as one name (what follows
+  # the name would parse as further nft syntax) or reads as a keyword.
   renderSetStatement =
     ctx:
     {
@@ -480,7 +537,7 @@ let
     }:
     "tproxy"
     + optionalString (family != null) " ${safeToken "tproxy family" family}"
-    + renderNatTo ctx addr port;
+    + renderNatTo "tproxy" ctx addr port;
 
   # synproxy: bare / inline, with any of mss, wscale, and flags /
   # named-reference (expr), a name or a map expression.
@@ -497,6 +554,10 @@ let
           primitives.flags {
             field = "synproxy flags";
             sep = " ";
+            render = primitives.wordOf [
+              "sack-perm"
+              "timestamp"
+            ];
           } body.flags
         )
       )

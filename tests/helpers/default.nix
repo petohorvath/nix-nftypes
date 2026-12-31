@@ -42,6 +42,8 @@ in
       barePrefix = refusal "refusing to render a bare string containing `/`[^\n]*which `dsl\\.expr\\.prefix` builds";
       bareRange = refusal "refusing to render a string that nft's text reads as a range[^\n]*which `dsl\\.expr\\.range` builds";
       unidentified = refusal "refusing to render a string that nft's text would misread";
+      unknownWord = refusal "refusing to render a word that nft's text doesn't take in this position";
+      misreadNat = refusal "refusing to render a NAT address or port that nft's text would misread";
       noTextSpelling = refusal "refusing to render a value that nft's text has no spelling for";
       typeofMapValue = refusal "refusing to render a map with a datatype key and a typeof value" "map type";
       tunnel = refusal "refusing to render a tunnel object" "tunnel";
