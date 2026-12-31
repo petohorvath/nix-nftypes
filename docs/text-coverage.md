@@ -102,9 +102,16 @@ nftables 1.1.6 and 1.1.7 decide them:
 
 The three `*-fails-in-text` cases of `integration-nft-misbehaviour` assert that
 nft still rejects a keyword as a map name, as a counter name, and after `@`, so
-a fixed nft fails them and the refusal can be lifted. A reference to a stateful
-object in a statement, as in `counter name "c"`, is quoted, which nft parses
-whatever the name. The text grammar also reserves
+a fixed nft fails them and the refusal can be lifted.
+
+The name in a `@name` reference must also be one that nft's lexer reads as one
+name: a letter, `_`, or `.`, then letters, digits, `/`, `-`, `_`, and `.`. The
+lexer ends the name at any other character and reads the rest as nft syntax, so
+the renderer refuses it, whether the reference is `"@name"` or
+`{ set = "@name"; }`.
+
+A reference to a stateful object in a statement, as in `counter name "c"`, is
+quoted, which nft parses whatever the name. The text grammar also reserves
 `offload` in the flowtable-name and flowtable-reference positions, so a
 flowtable named `offload` loads only through JSON.
 
@@ -329,10 +336,34 @@ renderer refuses them too.
 The text renderer checks every value it writes bare, including enum,
 closed-set, and integer fields such as a chain `policy`, a log `level`, or a
 set `size`: each must be an integer, or a string that passes the bare-token
-check. The bare-token check refuses whitespace, `,`, `;`, `{`, `}`, `"`, `\`,
-`#`, control characters, and any byte above 0x7F, which nft's lexer reads as
-junk outside a quoted string. A quoted string, such as a comment, takes byte
-0xA0 and other bytes above 0x7F, which nft loads as written.
+check. The renderer matches the few other spellings exactly: a match operator,
+an indexed header field such as `sid[1]`, and a two-word key such as
+`ip saddr`.
+
+The bare-token check accepts a string only if nft's lexer reads all of it as one
+token: a name or keyword, optionally with a trailing `*`, a number, a time such
+as `1h30m`, a class id such as `1:2`, an IPv4, IPv6, or MAC address, or `*`. The
+lexer needs no whitespace between tokens, so any other string could load as a
+value and further clauses. An operation such as `syn|ack` is an expression,
+which `dsl.expr.bitOr` builds.
+
+nft's text also joins some values by `:`, `-`, or `/`. The renderer writes a
+space where a value would run into the separator and nft takes one, as in
+`ssh - telnet` or `dnat to 2001:db8::1 | ::2 :80`. It refuses the others: a NAT
+port or address that holds a `:` nft would read as the one between them, a name
+or `@name` reference as a prefix's address, and a reference as a range's low
+end.
+
+A single token can still be the wrong word: a payload protocol `counter` and a
+field `mark` would load as a counter and a match on the mark. The renderer
+therefore takes only the payload protocols, tunnels, extension headers, header
+and option fields, match operators, ct directions, `rt` families, and synproxy
+flags that nft's text knows (`lib/text/header-fields.nix` lists the fields
+beyond the payload table). A match's left side and a mangle's key can't be a
+lone word, a set, or a reference, which nft's JSON parser rejects there.
+
+A quoted string, such as a comment, takes byte 0xA0 and other bytes above 0x7F,
+which nft loads as written.
 
 A log prefix is the one quoted string that nft's text expands: it replaces
 `$name` with the value of a `define`, fails on an undefined name, and has no

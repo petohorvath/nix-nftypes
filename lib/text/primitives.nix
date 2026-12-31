@@ -14,16 +14,21 @@
                      asserted to be a name the kernel could give a device.
     safeToken      — render a value written bare: an integer, or a string
                      asserted safe to emit as a bare token, unchanged.
-    assertNotKeyword
-                   — assert that a name is no keyword nft's lexer reads in
-                     its position (`identifier`, `reference`, or an object
-                     kind such as `counter`), and return it.
-    safeName       — render an object name in a position: refused when
-                     nft's lexer reads it there as a keyword, else as
+    wordOf         — render a bare token that must be one of the given
+                     words.
+    range          — write two rendered ends as a range.
+    endsInName     — whether rendered text ends in a name or reference that
+                     a `-` or `/` would continue.
+    lastWord       — the last word of rendered text.
+    safeName       — render an object name in a position (`identifier`, or
+                     an object kind such as `counter`): refused when nft's
+                     lexer reads it there as a keyword, else as
                      `identQuote` renders it.
-    namedReference — assert that a string is `@` and a safe bare name that
-                     is no keyword in its position, as a set, map or
-                     flowtable reference, and return it.
+    namedReference — assert that a string is `@` and a name that nft's
+                     lexer reads as one name, no keyword in its position
+                     (`reference` or `flowtableReference`), as a set, map
+                     or flowtable reference, and return it. Everything
+                     that writes a `@name` reference calls it.
     flags          — render a flag value that the schema accepts as either a
                      bare string or a list (listOrSingleton), each flag a
                      safe bare token. Joined with `, ` by default.
@@ -38,11 +43,16 @@
     refuseJsonIgnored
                    — refuse a field that nft's JSON parser ignores, which
                      text would load (ADR 0010).
+    hasSingleColon — whether a word has exactly one `:`.
+    refuseMisreadNat
+                   — refuse a NAT address or port that text would misread
+                     across the `:` between them.
     refuseNoTextSpelling
                    — refuse a value whose JSON meaning nft's text grammar
                      can't spell (ADR 0001).
-    isWrittenSymbol
-                   — whether nft's lexer reads a bare string as written.
+    refuseUnknownWord
+                   — refuse a token that nft's text would read as the
+                     start of another clause, as `wordOf` does.
     refuseUnidentified
                    — refuse a string of unknown type that nft's lexer
                      would read as something else.
@@ -114,9 +124,7 @@ let
   # name) position must match bare: `nft -c -f -` rejects
   # `add table inet "main"` with `unexpected quoted string`, and loads
   # `add set ip t a/b`, which a `@a/b` reference names.
-  bareIdentRegex = "[A-Za-z_.][A-Za-z0-9/_.-]*";
-
-  isBareIdent = s: builtins.match bareIdentRegex s != null;
+  isBareIdent = nftSafeScalar.isName;
 
   /*
     Raise a Refusal. Every Refusal reads the same way: `message`, one line
@@ -210,11 +218,13 @@ let
     protocol and field, ct key, enum fields such as a chain policy,
     integer fields such as a set size) lands in the surrounding nft text
     as is. Raw attrsets bypass the schema, so the renderer is the last
-    line of defence (ADR 0004): an unsafe byte either truncates the
-    clause or splits the token, letting trailing input parse as fresh
-    nft commands. An integer renders with `toString`; anything else must
-    be a string that passes the shared `nft-safe-scalar` predicate, so a
-    string in an integer field gets the same check.
+    line of defence (ADR 0004): what nft's lexer doesn't read as part of
+    the token parses as further conditions, statements, or commands. The
+    few spellings that aren't one token, such as a match operator, are
+    matched exactly by their renderers instead. An integer renders with
+    `toString`; anything else must be a string that passes the shared
+    `nft-safe-scalar` predicate, so a string in an integer field gets the
+    same check.
   */
   safeToken =
     field: s:
@@ -228,12 +238,56 @@ let
           inherit field;
           value = s;
         }
-        "refusing to render a bare nft token that contains a character unsafe for the surrounding expression context. The renderer emits the value verbatim into a `tcp <field>` / `meta <key>` / `ct <key>` / `ip option <name>` / similar clause, so an unsafe byte either truncates the clause and lets the trailing input parse as fresh nft commands, or splits the token. The shared predicate (lib/nft-safe-scalar.nix) excludes whitespace, ',', ';', '{', '}', '\"', '\\', '#', control characters, and bytes above 0x7F, which nft's lexer reads as junk; legitimate field/key names are identifier-shaped and pass cleanly.";
+        "refusing to render a bare nft token that nft's lexer doesn't read as one token: a name or keyword, optionally with a trailing `*`, a number, a time, a class id, an IPv4, IPv6 or MAC address, or `*`. The renderer emits the value verbatim into a `tcp <field>` / `meta <key>` / `ct <key>` / `ip option <name>` / similar clause, and the lexer ends a token at the first byte that can't continue it, so the rest would load as further nft syntax: conditions, a verdict or whole commands.";
 
-  # A stored named reference (`@blocked`) prints as is. Without its `@`
-  # nft would read the name as something else, so it is refused.
+  refuseUnknownWord =
+    field: s:
+    refuse
+      {
+        inherit field;
+        value = s;
+      }
+      "refusing to render a word that nft's text doesn't take in this position. Each word may be one token, but nft's grammar would read this one, or the value after it, as the start of another clause, such as a `counter` or a verdict. nft's JSON parser rejects it.";
+
+  # A bare token that must be one of `words`, the ones nft's text takes in
+  # the position.
+  wordOf =
+    words: field: s:
+    if builtins.elem s words then s else builtins.seq (safeToken field s) (refuseUnknownWord field s);
+
+  # The last word of rendered text, which a separator written after it
+  # without a space would join.
+  lastWord = text: lib.last (lib.splitString " " text);
+
+  # Whether nft's lexer would read `-` or `/` after rendered text as part
+  # of the name, or of the `@name` reference, that the text ends in.
+  endsInName = text: isBareIdent (lib.removePrefix "@" (lastWord text));
+
+  # `<low>-<high>`, both rendered. Spaces keep a name apart from the `-`,
+  # which would continue it: `ssh-telnet` is one name to nft's lexer. A
+  # reference is no range's end, and `@s` before `-5` would name `s-5`.
+  range =
+    field: low: high:
+    if lib.hasPrefix "@" (lastWord low) then
+      refuseNoTextSpelling field "A reference can't be the end of a range."
+    else if endsInName low then
+      "${low} - ${high}"
+    else
+      "${low}-${high}";
+
+  /*
+    SECURITY-CRITICAL: the one writer of `@name` references, in statements
+    and expressions. A stored reference (`@blocked`) prints as is. Without
+    its `@` nft would read the name as something else, so it is refused.
+    nft's lexer ends a name at any byte `isBareIdent` excludes and needs no
+    whitespace after it, so `@s(mark)1` loads as `@s` and a match on the
+    mark. A number or an address is a safe bare token, but no name.
+  */
   namedReference =
     position: field: s:
+    let
+      name = lib.removePrefix "@" s;
+    in
     if !(builtins.isString s && lib.hasPrefix "@" s) then
       refuse
         {
@@ -241,18 +295,29 @@ let
           value = s;
         }
         "refusing to render a named reference without its `@`. A set, map or flowtable reference is stored as `@<name>`, as nft's JSON requires; build it with the DSL, which adds the `@`."
+    else if !isBareIdent name then
+      refuse
+        {
+          inherit field;
+          value = s;
+        }
+        "refusing to render a bare nft token after `@` that nft's lexer doesn't read as one name: a letter, `_` or `.`, then letters, digits, `/`, `-`, `_` and `.`. The lexer ends the name at any other character and reads the rest as nft syntax, which could add conditions, a verdict or whole commands. Rename the object, or load the ruleset as JSON, which takes any name."
     else
-      "@${assertNotKeyword position field (safeToken field (lib.removePrefix "@" s))}";
+      "@${assertNotKeyword position field name}";
 
-  # Render a listOrSingleton flag value, each flag through `safeToken`.
-  # The default separator matches `nft list ruleset` output (`, `); some
-  # flag positions take another, so pass `sep` there.
+  /*
+    Render a listOrSingleton flag value, each flag through `render`, by
+    default `safeToken`; a position that takes only some words passes
+    another. The default separator matches `nft list ruleset` output
+    (`, `); some flag positions take another, so pass `sep` there.
+  */
   flags =
     {
       field,
       sep ? ", ",
+      render ? safeToken,
     }:
-    v: lib.concatMapStringsSep sep (safeToken field) (lib.toList v);
+    v: lib.concatMapStringsSep sep (render field) (lib.toList v);
 
   # A Read-back field that nft's JSON parser ignores, such as a set
   # comment: text would load it while JSON drops it (ADR 0001, ADR 0010).
@@ -295,46 +360,6 @@ let
       }
       "refusing to render a string that nft's text reads as a range at expression position. nft's JSON parser rejects it as a service or hostname. Write a range as a range expression, `{ range = [ low high ]; }`, which `dsl.expr.range` builds.";
 
-  /*
-    Whether nft's lexer (scanner.l) reads the bare string `s` as one token
-    whose text is `s`, the symbol JSON makes of a string: a name (the
-    `string` rule, with an optional trailing `*`), an IPv4, IPv6 or MAC
-    address, a `@name` reference, or the catch-all `*`. Anything else
-    reads as something other than `s`: `010` is a number (8), `$x` a
-    variable, `1-5` a range, `a|b` an expression. Time strings and class
-    ids also lex as one token, but are left out. A name that is an nft
-    keyword lexes as the keyword, which nft rejects in element position or
-    reads back as the same word.
-  */
-  isWrittenSymbol =
-    s:
-    let
-      isName = n: builtins.match "[A-Za-z_.][A-Za-z0-9/_.-]*" n != null;
-      isIp4 = a: builtins.match "[0-9]{1,3}(\\.[0-9]{1,3}){3}" a != null;
-      isHex4 = g: builtins.match "[0-9A-Fa-f]{1,4}" g != null;
-      halves = lib.splitString "::" s;
-      compressed = builtins.length halves == 2;
-      groupsOf = part: if part == "" then [ ] else lib.splitString ":" part;
-      tailGroups = groupsOf (lib.last halves);
-      # Only a compressed address ends in an IPv4 address (`::ffff:1.2.3.4`).
-      ip4Tail = compressed && tailGroups != [ ] && isIp4 (lib.last tailGroups);
-      groups = lib.concatMap groupsOf halves;
-      hexGroups = if ip4Tail then lib.init groups else groups;
-      groupCount = builtins.length hexGroups + (if ip4Tail then 2 else 0);
-      isIp6 =
-        builtins.length halves <= 2
-        && lib.hasInfix ":" s
-        && lib.all isHex4 hexGroups
-        && (if compressed then groupCount <= 7 else groupCount == 8);
-      isMac = builtins.match "[0-9A-Fa-f]{1,2}(:[0-9A-Fa-f]{1,2}){5}" s != null;
-    in
-    s == "*"
-    || (lib.hasPrefix "@" s && isName (lib.removePrefix "@" s))
-    || isName (lib.removeSuffix "*" s)
-    || isIp4 s
-    || isIp6
-    || isMac;
-
   # A string the renderer can't place: it doesn't know the value's type,
   # and nft's text would read the bare string as something else.
   refuseUnidentified =
@@ -345,6 +370,20 @@ let
         value = s;
       }
       "refusing to render a string that nft's text would misread. The renderer can't tell this value's type here (an `add element` command carries no set type), and nft's lexer reads the bare string as a number, a variable, a range or several tokens, so `010` would load as `8`. Give a number as an integer, or declare the elements in the set or map, whose type lets the renderer quote them.";
+
+  # Whether a word has exactly one `:`, as a class id or an address with a
+  # port has and an IPv6 or MAC address hasn't.
+  hasSingleColon = word: builtins.match "[^:]*:[^:]*" word != null;
+
+  # A NAT address or port that would take in the `:` between the two.
+  refuseMisreadNat =
+    field: s:
+    refuse
+      {
+        inherit field;
+        value = s;
+      }
+      "refusing to render a NAT address or port that nft's text would misread: it separates the two by `:`, so an address or a port that holds a `:` of its own can load as both. nft's JSON parser rejects both. Give the address and the port in their own fields.";
 
   # A value whose JSON meaning nft's text grammar can't spell: text would
   # fail to load, or load something else (ADR 0001). `detail` says why.
@@ -380,24 +419,29 @@ let
 in
 {
   inherit
-    assertNotKeyword
     assertSafeString
     flags
+    endsInName
+    hasSingleColon
     identQuote
     isBareIdent
-    isWrittenSymbol
+    lastWord
     namedReference
     priority
     quoteIfname
     quoteLogPrefix
     quoteString
+    range
     refuse
     refuseBarePrefix
     refuseBareRange
     refuseJsonIgnored
+    refuseMisreadNat
     refuseNoTextSpelling
     refuseUnidentified
+    refuseUnknownWord
     safeName
     safeToken
+    wordOf
     ;
 }

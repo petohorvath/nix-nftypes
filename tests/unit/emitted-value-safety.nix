@@ -9,7 +9,8 @@
   Every value the text renderer writes bare, enum, closed-set and integer
   fields included. The schema types these fields, but raw attrsets bypass
   it, so the renderer checks each value it emits (ADR 0004): an integer,
-  or a string that passes the bare-token check. A raw chain `policy` of
+  or a string that passes the bare-token check, but for a few spellings,
+  such as a match operator, that it matches exactly. A raw chain `policy` of
   `drop; }` plus a newline and an `add chain` command used to load that
   extra chain with `policy accept`.
 

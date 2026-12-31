@@ -12,7 +12,7 @@ let
   helpers = import ./helpers { inherit lib nftlib; };
 
   nftSafeIfname = import ../lib/nft-safe-ifname.nix { };
-  nftSafeScalar = import ../lib/nft-safe-scalar.nix { };
+  nftSafeScalar = import ../lib/nft-safe-scalar.nix { inherit lib; };
   nftSafeString = import ../lib/nft-safe-string.nix { };
   # The text module itself, so drift checks read the exact dispatch tables
   # the production renderers use.

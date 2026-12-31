@@ -670,7 +670,7 @@ let
     };
     testElementCommandRefusesUnsafeToken = {
       expr = toText (rawElementCommand [ "eth0,eth1" ]);
-      expectedError.msg = refusals.scalar;
+      expectedError.msg = refusals.unidentified "element";
     };
     # A set whose type isn't an interface name is not quoted either.
     testStringSetRefusesUnsafeToken = {

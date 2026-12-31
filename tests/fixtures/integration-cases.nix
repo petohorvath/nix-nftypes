@@ -889,6 +889,12 @@ rec {
                   addr = dsl.expr.prefix "2001:db8:1::" 64;
                   port = 443;
                 })
+                # Brackets take a literal only, so text writes a space
+                # between this address and its port.
+                (dsl.dnat {
+                  addr = dsl.expr.bitOr "2001:db8::4" "::1";
+                  port = 80;
+                })
               ];
             };
             post = {

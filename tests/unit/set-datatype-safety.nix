@@ -91,6 +91,8 @@ let
     space = "ipv4 addr";
     hash = "ipv4_addr#";
     comma = "ipv4_addr,extra";
+    clause = "ipv4_addr(mark)";
+    number = "010";
     empty = "";
   };
 
@@ -131,6 +133,24 @@ let
     }) badInputs
   );
 
+  # A Raw attrset bypasses the schema, and joining a list of datatypes
+  # turns an attrset with `outPath` into its string.
+  rawListTests.testRendererRejects_concatKey_coercedAttrset = {
+    expr = nftlib.toText {
+      nftables = [
+        {
+          add.set = {
+            family = "inet";
+            table = "fw";
+            name = "s";
+            type = [ { outPath = badInputs.newline; } ];
+          };
+        }
+      ];
+    };
+    expectedError.msg = helpers.refusals.datatype "set type";
+  };
+
   acceptanceTests = lib.listToAttrs (
     lib.concatMap (
       surface:
@@ -167,4 +187,9 @@ let
     };
   };
 in
-rejectionTests // concatRejectionTests // acceptanceTests // concatAcceptanceTests // prettyTests
+rejectionTests
+// concatRejectionTests
+// rawListTests
+// acceptanceTests
+// concatAcceptanceTests
+// prettyTests

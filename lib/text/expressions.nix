@@ -52,29 +52,28 @@ let
     else if builtins.isBool v then
       (if v then "1" else "0")
     else if builtins.isString v then
-      # Strings in expression position are atoms: ip addresses,
-      # identifiers, set references like "@trusted_v4". They render
-      # bare into the surrounding statement context, so any whitespace
-      # or nft-grammar metacharacter would either split the token or
-      # let a payload break out of expression position entirely. The
-      # schema's `nftSafeScalarType` catches most violations at
-      # evalModules time; this assert backstops callers that bypass
-      # the schema (raw attrsets, third-party DSLs).
-      if !(nftSafeScalar.isSafe v) then
+      # A `@name` reference's name may hold a `/`, as nft's text and
+      # JSON read it; any other string with one would load as a prefix.
+      if lib.hasPrefix "@" v then
+        primitives.namedReference "reference" "expression" v
+      else if lib.hasInfix "/" v then
+        primitives.refuseBarePrefix "expression" v
+      else if isRangeString v then
+        primitives.refuseBareRange "expression" v
+      /*
+        Any other string in expression position is an atom: an ip address
+        or an identifier. It renders bare into the surrounding statement
+        context, so one that nft's lexer splits into several tokens could
+        break out of expression position entirely. The schema doesn't check
+        this; the renderer does (ADR 0004).
+      */
+      else if !(nftSafeScalar.isSafe v) then
         primitives.refuse
           {
             field = "expression";
             value = v;
           }
-          "refusing to render a scalar string at expression position that contains a character unsafe for nft's bare-token grammar (any of: whitespace, ',', ';', '{', '}', '\"', '\\', '#', control character, byte above 0x7F). The renderer emits the value verbatim, so an unsafe byte either splits the token or breaks the parser context — at rule scope a newline + statement payload silently appends attacker-controlled commands."
-      # A `@name` reference's name may hold a `/`, as nft's text and
-      # JSON read it; any other string with one would load as a prefix.
-      else if lib.hasPrefix "@" v then
-        "@${primitives.assertNotKeyword "reference" "expression" (lib.removePrefix "@" v)}"
-      else if lib.hasInfix "/" v then
-        primitives.refuseBarePrefix "expression" v
-      else if isRangeString v then
-        primitives.refuseBareRange "expression" v
+          "refusing to render a scalar string at expression position that nft's lexer doesn't read as one token: a name, optionally with a trailing `*`, a number, a time, a class id, an IPv4, IPv6 or MAC address, or `*`. The renderer emits the value verbatim, and the lexer ends a token at the first byte that can't continue it, so the rest would load as further nft syntax: conditions, a verdict or whole commands. Write an operation as an expression, such as `dsl.expr.bitOr` builds."
       else
         v
     else
@@ -175,24 +174,28 @@ let
     else
       lib.optional (builtins.isString v) v;
 
-  # A value of `slot` that isn't quoted. A bare string with a `/`, but a
-  # `@name` reference, would load as a prefix, and one such as `1000-2000`
-  # as a range, so each is refused. In an unidentified slot, so is a string
-  # nft's lexer reads as something else.
+  /*
+    A value of `slot` that isn't quoted. A bare string with a `/`, but a
+    `@name` reference, would load as a prefix, and one such as `1000-2000`
+    as a range, so each is refused. In an unidentified slot, so is a string
+    nft's lexer reads as something else; a `@name` reference takes the
+    checks of its writer instead.
+  */
   renderUnquotedIn =
     slot: ctx: v:
     let
-      rendered = renderExpression ctx v;
-      misreadString = lib.findFirst (s: !(primitives.isWrittenSymbol s)) null (literalStrings v);
+      misreadString = lib.findFirst (s: !(lib.hasPrefix "@" s || nftSafeScalar.isSymbol s)) null (
+        literalStrings v
+      );
     in
     if builtins.isString v && !(lib.hasPrefix "@" v) && lib.hasInfix "/" v then
       primitives.refuseBarePrefix slot.field v
     else if isRangeString v then
       primitives.refuseBareRange slot.field v
     else if (slot.identified or true) || misreadString == null then
-      rendered
+      renderExpression ctx v
     else
-      builtins.seq rendered (primitives.refuseUnidentified slot.field misreadString);
+      primitives.refuseUnidentified slot.field misreadString;
 
   # One value of `slot`.
   renderValueIn =
@@ -219,26 +222,32 @@ let
 
   # ---- per-tag renderers ------------------------------------------------
 
-  # Anonymous set literal: { a, b, c }. Delegates element rendering to
-  # renderSetElementIn so map 2-tuples and elem-wrappers are handled.
-  # An empty list renders as `{ }`; the JSON parser accepts
-  # `{ set = []; }`, and whether the result is valid in context is the
-  # text parser's call, not the renderer's.
-  #
-  # An `@`-prefixed string body is the canonical named-set-reference form
-  # (`{"set":"@name"}` in libnftables-JSON); render it as the bare reference
-  # since text grammar wants `@name`, not `{ @name }`. A non-`@` string body
-  # is the footgun — `{"set":"name"}` reads as a 1-element anonymous set
-  # whose sole element is the literal string `name`, never the caller's
-  # intent. The DSL's `expr.set` already throws on that shape, but raw
-  # attrsets bypassing the DSL still reach this renderer.
-  #
-  # Elements are values of `keySlot`; a map element's data is a value of
-  # `dataSlot`.
+  /*
+    Anonymous set literal: { a, b, c }. Delegates element rendering to
+    renderSetElementIn so map 2-tuples and elem-wrappers are handled.
+    An empty list renders as `{ }`; the JSON parser accepts
+    `{ set = []; }`, and whether the result is valid in context is the
+    text parser's call, not the renderer's.
+
+    An `@`-prefixed string body is the canonical named-set-reference form
+    (`{"set":"@name"}` in libnftables-JSON); render it as the bare
+    reference since text grammar wants `@name`, not `{ @name }`. nft's
+    JSON parser reads it as it reads a bare `"@name"`, so it takes the
+    same checks.
+
+    A non-`@` string body is the footgun — `{"set":"name"}` reads as a
+    1-element anonymous set whose sole element is the literal string
+    `name`, never the caller's intent. The DSL's `expr.set` already throws
+    on that shape, but raw attrsets bypassing the DSL still reach this
+    renderer.
+
+    Elements are values of `keySlot`; a map element's data is a value of
+    `dataSlot`.
+  */
   renderSetIn =
     keySlot: dataSlot: ctx: body:
     if builtins.isString body && lib.hasPrefix "@" body then
-      body
+      primitives.namedReference "reference" "set expression" body
     else if !(builtins.isList body) then
       primitives.refuse
         {
@@ -278,42 +287,68 @@ let
       renderRightOf "map lookup key" key (resetPrec ctx) data
     }";
 
-  # CIDR prefix: <addr>/<len>.
+  # CIDR prefix: <addr>/<len>. nft's lexer reads a `/` after a name as part
+  # of the name, and a string with a single `:` is no address: `1:2/8`
+  # loads as `0.0.0.1` and more.
   renderPrefix =
     ctx:
     { addr, len }:
-    "${renderExpression (resetPrec ctx) addr}/${safeToken "prefix len" len}";
+    let
+      rendered = renderExpression (resetPrec ctx) addr;
+    in
+    if primitives.endsInName rendered || primitives.hasSingleColon (primitives.lastWord rendered) then
+      primitives.refuseNoTextSpelling "prefix addr" "`${rendered}` is no address, and nft's lexer would not end it before the `/`."
+    else
+      "${rendered}/${safeToken "prefix len" len}";
 
   # Range: <lo>-<hi>. Schema enforces exactly two elements.
   renderRange =
     ctx: xs:
-    let
-      lo = builtins.elemAt xs 0;
-      hi = builtins.elemAt xs 1;
-    in
-    "${renderExpression (resetPrec ctx) lo}-${renderExpression (resetPrec ctx) hi}";
+    primitives.range "range" (renderExpression (resetPrec ctx) (builtins.elemAt xs 0)) (
+      renderExpression (resetPrec ctx) (builtins.elemAt xs 1)
+    );
 
   # Concat: <a> . <b> . <c> — used to compose multi-key set/map expressions.
   renderConcat = ctx: xs: lib.concatMapStringsSep " . " (renderExpression (resetPrec ctx)) xs;
 
+  payloadFields = import ../schema/payload-fields.nix { };
+
+  # A payload protocol, or the tunnel it is in. The payload field table
+  # leaves out the last three (see its header).
+  renderPayloadHeader = primitives.wordOf (
+    builtins.attrNames payloadFields
+    ++ [
+      "geneve"
+      "gretap"
+      "vxlan"
+    ]
+  );
+
+  # The field of a header or option. Any other word could complete the
+  # expression before it, as `exists` does after an option's name, or start
+  # a statement, as `counter` does.
+  renderHeaderField = primitives.wordOf (
+    lib.concatLists (builtins.attrValues payloadFields) ++ import ./header-fields.nix
+  );
+
   # Payload — three disjoint shapes (parser_json.c:660-733). Discriminate by
   # key presence, mirroring the schema's addCheck predicates. `base` (raw
-  # form) is enum-typed; the named/tunnel forms thread protocol/field/tunnel
-  # through `safeToken` since the schema accepts them as `types.str`.
+  # form) is enum-typed; the schema takes any string in the others, so
+  # `renderPayloadHeader` and `renderHeaderField` check the words.
   renderPayload =
     _ctx: body:
     if body ? base && body ? offset && body ? len then
       "@${safeToken "payload base" body.base},${safeToken "payload offset" body.offset},${safeToken "payload len" body.len}"
     else if body ? tunnel then
-      "${safeToken "payload tunnel" body.tunnel} ${safeToken "payload protocol" body.protocol} ${renderPayloadField body.protocol body.field}"
+      "${renderPayloadHeader "payload tunnel" body.tunnel} ${renderPayloadHeader "payload protocol" body.protocol} ${renderPayloadField body.protocol body.field}"
     else
-      "${safeToken "payload protocol" body.protocol} ${renderPayloadField body.protocol body.field}";
+      "${renderPayloadHeader "payload protocol" body.protocol} ${renderPayloadField body.protocol body.field}";
 
   /*
     Text spellings of payload fields that aren't one bare token: arp's
     two-word addresses, and icmpv6 `parameter-problem`, which nft lists but
-    parses only as `param-problem`. Every other field must be one bare
-    token, so a field with a space can't add words to the match.
+    parses only as `param-problem`. Every other field must be one known
+    word, so none can add to the match.
   */
   payloadFieldSpellings = {
     arp = lib.genAttrs [
@@ -326,7 +361,8 @@ let
   };
 
   renderPayloadField =
-    protocol: field: payloadFieldSpellings.${protocol}.${field} or (safeToken "payload field" field);
+    protocol: field:
+    payloadFieldSpellings.${protocol}.${field} or (renderHeaderField "payload field" field);
 
   # Extension header (IPv6): <name> <field> for field access; bare <name>
   # for existence checks. The text grammar accepts both.
@@ -340,6 +376,21 @@ let
     "mh"
   ];
 
+  # nft names a routing header's addresses with an index, as `sid[1]`.
+  renderExthdrField =
+    field:
+    if builtins.isString field && builtins.match "(addr|sid)\\[[0-9]+]" field != null then
+      field
+    else
+      renderHeaderField "exthdr field" field;
+
+  # nft's extension headers (src/exthdr.c).
+  exthdrNames = exthdrExistenceNames ++ [
+    "rt0"
+    "rt2"
+    "srh"
+  ];
+
   renderExthdr =
     _ctx: body:
     if (body.field or null) == null then
@@ -348,7 +399,7 @@ let
       else
         primitives.refuseNoTextSpelling "exthdr name" "nft's text checks only ${lib.concatStringsSep ", " exthdrExistenceNames} for existence."
     else
-      "${safeToken "exthdr name" body.name} ${safeToken "exthdr field" body.field}";
+      "${primitives.wordOf exthdrNames "exthdr name" body.name} ${renderExthdrField body.field}";
 
   renderTcpOption =
     _ctx: body:
@@ -357,21 +408,21 @@ let
     else if (body.field or null) == null then
       "tcp option ${safeToken "tcp option name" body.name}"
     else
-      "tcp option ${safeToken "tcp option name" body.name} ${safeToken "tcp option field" body.field}";
+      "tcp option ${safeToken "tcp option name" body.name} ${renderHeaderField "tcp option field" body.field}";
 
   renderIpOption =
     _ctx: body:
     if (body.field or null) == null then
       "ip option ${safeToken "ip option name" body.name}"
     else
-      "ip option ${safeToken "ip option name" body.name} ${safeToken "ip option field" body.field}";
+      "ip option ${safeToken "ip option name" body.name} ${renderHeaderField "ip option field" body.field}";
 
   renderSctpChunk =
     _ctx: body:
     if (body.field or null) == null then
       "sctp chunk ${safeToken "sctp chunk name" body.name}"
     else
-      "sctp chunk ${safeToken "sctp chunk name" body.name} ${safeToken "sctp chunk field" body.field}";
+      "sctp chunk ${safeToken "sctp chunk name" body.name} ${renderHeaderField "sctp chunk field" body.field}";
 
   renderDccpOption = _ctx: body: "dccp option ${safeToken "dccp option type" body.type}";
 
@@ -381,7 +432,9 @@ let
   renderRt =
     _ctx: body:
     "rt "
-    + lib.optionalString ((body.family or null) != null) "${safeToken "rt family" body.family} "
+    +
+      lib.optionalString ((body.family or null) != null)
+        "${primitives.wordOf [ "ip" "ip6" ] "rt family" body.family} "
     + safeToken "rt key" body.key;
 
   # The ct keys whose token holds a space: nft's text reads the family and
@@ -393,6 +446,10 @@ let
     "ip6 daddr"
   ];
 
+  # `ct count <n>` is a statement, not a key and its value.
+  renderCtKey =
+    key: if key == "count" then primitives.refuseUnknownWord "ct key" key else safeToken "ct key" key;
+
   # Conntrack: `ct [<dir>] <key>`. A key such as `ip saddr` carries its
   # family. nft's JSON parser ignores a `family` field, while text would
   # load it as part of the key, so it is refused (ADR 0010).
@@ -403,9 +460,11 @@ let
     else
       lib.concatStringsSep " " (
         [ "ct" ]
-        ++ lib.optional ((body.dir or null) != null) (safeToken "ct dir" body.dir)
+        ++ lib.optional ((body.dir or null) != null) (
+          primitives.wordOf [ "original" "reply" ] "ct dir" body.dir
+        )
         ++ [
-          (if builtins.elem body.key ctFamilyAddressKeys then body.key else safeToken "ct key" body.key)
+          (if builtins.elem body.key ctFamilyAddressKeys then body.key else renderCtKey body.key)
         ]
       );
 

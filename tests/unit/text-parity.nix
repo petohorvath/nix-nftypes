@@ -2553,6 +2553,41 @@ in
     expected = "add rule ip6 t c meta l4proto == tcp dnat to [2001:db8::1]:80\n";
   };
 
+  # Brackets take a literal only, so a space sets any other expression that
+  # ends in an address apart from the port.
+  testDnatIpv6OperationPort = {
+    expr = ip6TcpRule {
+      dnat = {
+        addr."|" = [
+          "2001:db8::1"
+          "::2"
+        ];
+        port = 80;
+      };
+    };
+    expected = "add rule ip6 t c meta l4proto == tcp dnat to 2001:db8::1 | ::2 :80\n";
+  };
+
+  # nft's lexer reads `ssh-telnet` as one name.
+  testNamedServiceRange = {
+    expr = ruleIn "ip" [
+      {
+        match = {
+          op = "==";
+          left.payload = {
+            protocol = "tcp";
+            field = "dport";
+          };
+          right.range = [
+            "ssh"
+            "telnet"
+          ];
+        };
+      }
+    ];
+    expected = "add rule ip t c tcp dport == ssh - telnet\n";
+  };
+
   testDnatIpv6AddrOnly = {
     expr = ip6Rule { dnat.addr = "2001:db8::1"; };
     expected = "add rule ip6 t c dnat to 2001:db8::1\n";
