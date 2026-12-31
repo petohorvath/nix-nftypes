@@ -14,6 +14,7 @@
 {
   blockTables,
   dsl,
+  enums,
   exampleChildren,
   examples,
   lib,
@@ -50,6 +51,73 @@ let
     meta
     tcp
     ;
+
+  # The meta keys nft loads only in a bridge table.
+  bridgeMetaKeys = [
+    "ibrname"
+    "obrname"
+    "ibriport"
+    "obriport"
+    "ibrpvid"
+    "ibrvproto"
+    "ibrhwaddr"
+    "broute"
+  ];
+
+  # The ct keys nft loads only with a direction.
+  ctKeysNeedingDir = [
+    "saddr"
+    "daddr"
+    "proto-src"
+    "proto-dst"
+    "ip saddr"
+    "ip daddr"
+    "ip6 saddr"
+    "ip6 daddr"
+  ];
+
+  /*
+    Rules that match every meta, ct, fib, and osf key with `value`, by the
+    table each loads in. They cover the public enums, not the facts text
+    quotes by (lib/schema/expression-keys.nix), so a key whose value text
+    misreads for lack of a `quote`, a new one included, loads different
+    rules through JSON and text. `except` names the keys for which nft's
+    JSON parser rejects the value.
+  */
+  matchEveryKey =
+    { value, except }:
+    let
+      keysOf = enum: tag: lib.subtractLists (except.${tag} or [ ]) enums.${enum};
+      match = expression: [ (dsl.eq expression value) ];
+      metaKeys = lib.partition (key: builtins.elem key bridgeMetaKeys) (keysOf "metaKey" "meta");
+      ctKeys = lib.partition (key: builtins.elem key ctKeysNeedingDir) (keysOf "ctKey" "ct");
+      metaRules = map (key: match { meta = { inherit key; }; });
+    in
+    {
+      inet =
+        metaRules metaKeys.wrong
+        ++ map (key: match { ct = { inherit key; }; }) ctKeys.wrong
+        ++ map (
+          result:
+          match {
+            fib = {
+              inherit result;
+              flags = [ "saddr" ];
+            };
+          }
+        ) (keysOf "fibResult" "fib")
+        ++ map (key: match { osf = { inherit key; }; }) (keysOf "osfKey" "osf");
+      bridge = metaRules metaKeys.right;
+      ip = map (
+        key:
+        match {
+          ct = {
+            inherit key;
+            dir = "original";
+          };
+        }
+      ) ctKeys.right;
+    };
 
   # Sets and a map whose elements count, and a meter, for the reset cases.
   counterSets = ''
@@ -1424,6 +1492,110 @@ rec {
               elements = ifnameAddressPairs;
             };
           };
+        })
+      ];
+    }
+
+    # -- values of expression keys ----------------------------------------
+    # Bare, text reads `010` as 8. JSON loads the string for a key with a
+    # string value, and 10 for a key such as `iif`, whose value nft parses
+    # in base 10.
+    {
+      name = "expression-keys-misread-value";
+      children =
+        lib.mapAttrsToList (family: rules: dsl.table family "t" { chains.c.rules = rules; })
+          (matchEveryKey {
+            value = "010";
+            except = {
+              meta = [
+                "broute"
+                "day"
+                "nftrace"
+                "secmark"
+              ];
+              ct = [
+                "event"
+                "secmark"
+                "ip6 saddr"
+                "ip6 daddr"
+              ];
+            };
+          });
+    }
+    # Values nft's text parses only quoted, or misreads bare, in each
+    # position that gives a value its key.
+    {
+      name = "expression-key-values";
+      children = [
+        (dsl.table "inet" "t" {
+          sets = {
+            helpers = {
+              type.typeof = ct.helper;
+              elements = [
+                "010"
+                "my helper"
+              ];
+            };
+            users = {
+              type.typeof = dsl.expr.concat [
+                meta.skuid
+                ip.saddr
+              ];
+              elements = [
+                (dsl.expr.concat [
+                  "010"
+                  "192.0.2.1"
+                ])
+              ];
+            };
+          };
+          chains.c.rules =
+            lib.mapAttrsToList (key: value: [ (dsl.eq meta.${key} value) ]) {
+              hour = "10:00:30";
+              iifkind = "bridge";
+              oifkind = "a:b";
+              priority = "1e5";
+              time = "2024-06-01 10:00";
+            }
+            ++ [
+              [ (dsl.eq meta.hour (dsl.expr.range "10:00" "12:00:30")) ]
+              [ (dsl.eq meta.time (dsl.expr.range "2024-06-01" "2024-06-02 12:00")) ]
+              [ (dsl.eq meta.skuid (dsl.expr.range "010" "020")) ]
+              [ (dsl.eq ct.expiration (dsl.expr.range "010" "1h")) ]
+              [
+                (dsl.inSet meta.iifkind [
+                  "a|b"
+                  "$lan"
+                ])
+              ]
+              [
+                (dsl.vmap ct.helper [
+                  [
+                    "0x10"
+                    accept
+                  ]
+                  [
+                    {
+                      elem = {
+                        val = "my helper";
+                        comment = "with options";
+                      };
+                    }
+                    accept
+                  ]
+                ])
+              ]
+              [
+                (dsl.mangle meta.mark (
+                  dsl.expr.map meta.iif [
+                    [
+                      "010"
+                      1
+                    ]
+                  ]
+                ))
+              ]
+            ];
         })
       ];
     }

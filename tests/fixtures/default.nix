@@ -23,6 +23,7 @@ rec {
       examples
       lib
       ;
+    inherit (nftlib) enums;
   };
   # A ruleset whose only interesting field is one log statement's prefix.
   logPrefixRuleset =

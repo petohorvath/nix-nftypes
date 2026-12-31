@@ -26,6 +26,8 @@
   "example-basic-firewall"
   "example-basic-firewall-dsl"
   "example-home-router-dsl"
+  "expression-key-values"
+  "expression-keys-misread-value"
   "flush-ruleset-by-family"
   "flush-variants"
   "fwd-next-hop"

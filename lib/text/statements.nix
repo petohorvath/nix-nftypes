@@ -172,7 +172,8 @@ let
   # match: `<left> <op> <right>`. Only `in` is elided: nft's implicit
   # form is JSON `in` (an any-bit test on a bitmask), so JSON `==` must
   # write its operator to stay an exact match. Every other op emits too.
-  # Interface names on the right are quoted (`renderRightOf`).
+  # Strings on the right are quoted as the left side's key needs
+  # (`renderRightOf`).
   renderMatch =
     ctx:
     {

@@ -30,6 +30,7 @@ let
   inherit (context) resetPrec withPrec;
   inherit (primitives) safeToken;
   inherit (import ../range-string.nix { }) isRangeString;
+  inherit (import ../schema/expression-keys.nix { inherit lib; }) keysByTag quoteOf;
 
   # C-style precedence of the binary operators. Higher = tighter binding.
   # `nft -f` accepts redundant parens, so adding more is always safe; we
@@ -81,40 +82,24 @@ let
 
   # ---- quoted values ----------------------------------------------------
 
-  # Meta keys whose value is an interface name.
-  ifnameMetaKeys = [
-    "iifname"
-    "oifname"
-    "sdifname"
-    "ibrname"
-    "obrname"
-  ];
-
-  # True for an expression whose value is an interface name: an ifname
-  # meta key, or a fib lookup of the output interface name.
-  isIfnameExpression =
-    e:
-    builtins.isAttrs e
-    && builtins.length (builtins.attrNames e) == 1
-    && (builtins.elem (e.meta.key or null) ifnameMetaKeys || (e.fib.result or null) == "oifname");
-
-  # True for an OS fingerprint (`osf name`, `osf version`), a string that
-  # nft's text parses only quoted: it lists `"Linux:3.0"`.
-  isOsfExpression = e: builtins.isAttrs e && builtins.attrNames e == [ "osf" ];
+  quoters = {
+    ifname = primitives.quoteIfname;
+    string = primitives.quoteString;
+  };
 
   # How the string values of expression `e` are quoted: a function of a
   # Refusal field and the string, or null for values written bare.
   quoterOfExpression =
     e:
-    if isIfnameExpression e then
-      primitives.quoteIfname
-    else if isOsfExpression e then
-      primitives.quoteString
-    else
-      null;
+    let
+      quote = quoteOf e;
+    in
+    if quote == null then null else quoters.${quote};
 
   isConcat =
     v: builtins.isAttrs v && builtins.attrNames v == [ "concat" ] && builtins.isList v.concat;
+
+  isRange = v: builtins.isAttrs v && builtins.attrNames v == [ "range" ] && builtins.isList v.range;
 
   /*
     A slot is a position that holds values of a known key: `field` names
@@ -155,11 +140,13 @@ let
 
   # JSON reads a leading `@` as a set reference and the string `*` as the
   # catch-all element; both keep their bare spelling, which means the same
-  # in text.
+  # in text. A range's ends are quoted apart: `"010"-"020"`.
   renderQuotedComponent =
     quote: field: ctx: v:
     if builtins.isString v && !(lib.hasPrefix "@" v) && v != "*" then
       quote field v
+    else if isRange v then
+      renderRangeOf (renderQuotedComponent quote field (resetPrec ctx)) v.range
     else
       renderExpression ctx v;
 
@@ -169,7 +156,7 @@ let
     v:
     if isConcat v then
       lib.concatMap literalStrings v.concat
-    else if builtins.isAttrs v && builtins.attrNames v == [ "range" ] && builtins.isList v.range then
+    else if isRange v then
       lib.concatMap literalStrings v.range
     else
       lib.optional (builtins.isString v) v;
@@ -301,12 +288,13 @@ let
     else
       "${rendered}/${safeToken "prefix len" len}";
 
-  # Range: <lo>-<hi>. Schema enforces exactly two elements.
-  renderRange =
-    ctx: xs:
-    primitives.range "range" (renderExpression (resetPrec ctx) (builtins.elemAt xs 0)) (
-      renderExpression (resetPrec ctx) (builtins.elemAt xs 1)
-    );
+  # Range: <lo>-<hi>, each end rendered by `renderEnd`. Schema enforces
+  # exactly two elements.
+  renderRangeOf =
+    renderEnd: xs:
+    primitives.range "range" (renderEnd (builtins.elemAt xs 0)) (renderEnd (builtins.elemAt xs 1));
+
+  renderRange = ctx: renderRangeOf (renderExpression (resetPrec ctx));
 
   # Concat: <a> . <b> . <c> — used to compose multi-key set/map expressions.
   renderConcat = ctx: xs: lib.concatMapStringsSep " . " (renderExpression (resetPrec ctx)) xs;
@@ -437,18 +425,17 @@ let
         "${primitives.wordOf [ "ip" "ip6" ] "rt family" body.family} "
     + safeToken "rt key" body.key;
 
-  # The ct keys whose token holds a space: nft's text reads the family and
-  # the address key as one key (ct_templates).
-  ctFamilyAddressKeys = [
-    "ip saddr"
-    "ip daddr"
-    "ip6 saddr"
-    "ip6 daddr"
-  ];
-
-  # `ct count <n>` is a statement, not a key and its value.
+  # A ct key: one nft knows as it is, since `ip saddr` is one key though it
+  # holds a space, or another token. `ct count <n>` is a statement, not a
+  # key and its value.
   renderCtKey =
-    key: if key == "count" then primitives.refuseUnknownWord "ct key" key else safeToken "ct key" key;
+    key:
+    if builtins.elem key keysByTag.ct then
+      key
+    else if key == "count" then
+      primitives.refuseUnknownWord "ct key" key
+    else
+      safeToken "ct key" key;
 
   # Conntrack: `ct [<dir>] <key>`. A key such as `ip saddr` carries its
   # family. nft's JSON parser ignores a `family` field, while text would
@@ -463,9 +450,7 @@ let
         ++ lib.optional ((body.dir or null) != null) (
           primitives.wordOf [ "original" "reply" ] "ct dir" body.dir
         )
-        ++ [
-          (if builtins.elem body.key ctFamilyAddressKeys then body.key else renderCtKey body.key)
-        ]
+        ++ [ (renderCtKey body.key) ]
       );
 
   renderNumgen =
@@ -647,22 +632,25 @@ let
     ">>" = renderBinop ">>";
   };
 
-  # Single set element, a value of `keySlot`. Three shapes:
-  #   - 2-tuple list [k, v] → map element `<k> : <v>`, v of `dataSlot`
-  #   - { elem = { val; …; } } → renderElemIn (timeout/expires/comment)
-  #   - anything else → render as a value
+  # Single set element, a value of `keySlot`, or a 2-tuple list [k, v], the
+  # map element `<k> : <v>` with v of `dataSlot`.
   renderSetElementIn =
     keySlot: dataSlot: ctx: v:
     if builtins.isList v && builtins.length v == 2 then
-      let
-        k = builtins.elemAt v 0;
-        d = builtins.elemAt v 1;
-      in
-      "${renderValueIn keySlot ctx k} : ${renderValueIn dataSlot ctx d}"
-    else if builtins.isAttrs v && builtins.attrNames v == [ "elem" ] then
-      renderElemIn keySlot ctx v.elem
+      "${renderElementKeyIn keySlot ctx (builtins.elemAt v 0)} : ${
+        renderValueIn dataSlot ctx (builtins.elemAt v 1)
+      }"
     else
-      renderValueIn keySlot ctx v;
+      renderElementKeyIn keySlot ctx v;
+
+  # An element's value, or a map element's key: `{ elem = { val; …; } }`,
+  # with a timeout, expiry, or comment, or the bare value.
+  renderElementKeyIn =
+    slot: ctx: v:
+    if builtins.isAttrs v && builtins.attrNames v == [ "elem" ] then
+      renderElemIn slot ctx v.elem
+    else
+      renderValueIn slot ctx v;
 
   # The value of an `add element` command, whose set type the renderer
   # can't see.

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Isolate `nix-unit` and `treefmt-nix` in `dev/_inputs/flake.nix` through `partitions.dev.extraInputsFlake` so consumers no longer lock or fetch development inputs.
 - `types.expressionBodies.elemReadBackBody` takes only the inline form of an element's statement, as nft lists it. It also took a Reference, such as `counter = "name"`, which nft never lists for an element.
 - The text renderers refuse an unsafe name in a bare `"@name"` expression with the Refusal that `setStmt`, `mapStmt`, and `flow` references raise, instead of the one for scalar strings. They refuse an unsafe string in an `add element` command, whose set type they can't see, with the Refusal for a string that text would misread.
+- Text quotes every string compared with or keyed by `meta iif`, `oif`, `sdif`, `skuid`, `priority`, `time`, `hour`, `ibrhwaddr`, `iifkind`, `oifkind`, `ct expiration`, `ct helper`, or a FIB `oif` result, as in `meta skuid "root"`, and both ends of a range on any quoted key. It wrote them bare, and nft loads a value such as `root` the same either way. A FIB `oif` compared with `"exists"` or `"missing"` now fails to load through text, as it does through JSON; the `check` result takes `true` and `false`.
 
 ### Fixed
 
@@ -20,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The text renderers refuse a set or map reference spelled `{ set = "@name"; }` whose name is a keyword after `@`, such as `ll`, as they do for `"@name"`. They wrote it as is, which nft rejects.
 - Text writes a space between a NAT address and its port when an expression that isn't a plain string ends in a number or an address, as in `dnat to 2001:db8::1 | ::2 :80`. nft read the port as the last part of the address.
 - Text writes a range whose low end is a name with spaces, as `ssh - telnet`. nft read `ssh-telnet` as one name.
+- Text loads the value JSON loads for those keys, and for `meta ibriport` and `obriport`, nft's aliases for `ibrname` and `obrname`. `eq fields.ct.helper "010"` loaded as `"8"` through text, and `eq fields.meta.iif "010"` as interface index 8 instead of 10.
+- Text quotes a map or vmap key given as an `elem` with a comment or timeout, as it quotes a bare key, interface names included. It refused such a key, or wrote it bare.
+- Text renders `meta time` strings with a space, such as `"2024-06-01 10:00"`, and `ct helper` and link kind strings with one. It refused them. A time such as `"2024-06-01"` or `"10:00:30"` and the link kind `"bridge"` rendered as text that nft rejects.
 
 ### Security
 

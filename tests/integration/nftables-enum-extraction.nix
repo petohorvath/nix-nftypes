@@ -13,7 +13,8 @@
   both check data_unit) and fails on a token only one side has, but a
   keyword list, which holds every tested release's keywords, fails only
   on a keyword it lacks. A token the parser accepts but the model
-  lacks goes in lib/schema/primitives.nix, for a payload field in
+  lacks goes in lib/schema/primitives.nix, for a meta, ct, or fib key in
+  lib/schema/expression-keys.nix, for a payload field in
   lib/schema/payload-fields.nix, or for a tag in the schema's statement or
   expression union with a renderer in lib/text.
 

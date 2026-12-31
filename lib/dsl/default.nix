@@ -12,6 +12,7 @@
 {
   compatibility,
   deleteBodiesByTag,
+  enums,
   lib,
   objects,
   selectBodiesByTag,
@@ -40,7 +41,7 @@ let
     namespace = [ "expr" ];
   };
 
-  fields = import ./fields { inherit lib; };
+  fields = import ./fields { inherit enums lib; };
   ops = import ./ops.nix { inherit isMatchKey lib statement; };
   verdicts = import ./verdicts.nix { inherit statement; };
   exprs = import ./exprs.nix {

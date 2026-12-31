@@ -308,14 +308,38 @@ as exactly the JSON string. Bare, `010` loaded as `8`, `a|b` as `c`, and
 - set and map elements whose declared type or typeof key is `ifname`,
   including the interface-name parts of a concatenation;
 - the right side of a match, vmap, or map lookup on an interface name
-  (`meta iifname`, `oifname`, `sdifname`, `ibrname`, `obrname`, and fib
-  `oifname`);
+  (`meta iifname`, `oifname`, `sdifname`, `ibrname`, `obrname`, their aliases
+  `ibriport` and `obriport`, and fib `oifname`);
 - chain and flowtable devices, and the device of a `dup` or `fwd` statement.
 
-An OS fingerprint is a quoted string too: the right side of an `osf name` or
-`osf version` match, and the elements of a set whose typeof key is one, are
-quoted, as in `osf version == "Linux:3.0"`. Bare, nft's text can't parse
-`Linux:3.0`.
+Text also quotes the strings of every other key whose value nft's lexer would
+misread, in a match, vmap, or map lookup on the key, and in the elements of a
+set or map whose typeof key is one:
+
+| Keys                                                                               | Bare text                                                                     |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `meta iifkind`, `meta oifkind`, `ct helper`                                        | loads `010` as `"8"`, and can't parse the kind `bridge`                       |
+| `meta iif`, `oif`, `sdif`, `skuid`, `time`, and `hour`, `ct expiration`, fib `oif` | loads `010` as 8, where JSON loads 10, and can't parse the time `2024-06-01`  |
+| `meta ibrhwaddr`                                                                   | loads `010` as an address ending in `08`, where JSON loads one ending in `10` |
+| `meta priority`                                                                    | can't parse `1e5`, which JSON loads                                           |
+| `osf name`, `osf version`                                                          | can't parse `Linux:3.0`                                                       |
+
+These need only the quoted-string rules, so a link kind can hold a `:` and a
+helper name a space. Both ends of a range are quoted, as in
+`meta hour "10:00"-"12:00"`, for an interface name too. Every other key's string
+renders bare, as in `ct state established`: nft reads `010` as 8 for it from
+JSON too.
+
+Text still writes some strings bare that it would have to quote, so `010` reads
+as 8 there, where JSON reads 10:
+
+- a string inside a prefix or a binary operation on one of these keys;
+- an element of a set or map declared with a type name other than `ifname`,
+  such as `uid`, `iface_index`, or `ether_addr`; a typeof key is quoted;
+- a payload address, such as `ether saddr`.
+
+nft's JSON parser rejects a protocol name such as `tcp` as an interface name,
+a link kind, or a helper, because it reads the name as a number; text loads it.
 
 An interface name needs only the quoted-string rules and the kernel's own name
 rules: 1 to 15 bytes, not `.` or `..`, and no `/`, `:`, or whitespace. The

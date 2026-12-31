@@ -27,7 +27,7 @@
 let
   inherit (nftlib) toJson toText toTextPretty;
 
-  inherit (internal) nftSafeIfname;
+  inherit (internal) expressionKeys nftSafeIfname;
   inherit (helpers) refusals;
 
   # ----- Bad / good ifname samples ----------------------------------------
@@ -235,13 +235,12 @@ let
           field = "match right";
         }
       )
-      [
-        "iifname"
-        "oifname"
-        "sdifname"
-        "ibrname"
-        "obrname"
-      ]
+      # Every meta key whose value is an interface name.
+      (
+        builtins.filter (
+          key: expressionKeys.quoteOf { meta = { inherit key; }; } == "ifname"
+        ) expressionKeys.keysByTag.meta
+      )
   );
 
   # ----- Predicate --------------------------------------------------------

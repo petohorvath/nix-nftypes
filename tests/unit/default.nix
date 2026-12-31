@@ -20,6 +20,7 @@ in
   emitted-value-safety = import ./emitted-value-safety.nix testContext;
   expr-scalar-safety = import ./expr-scalar-safety.nix testContext;
   expr-token-safety = import ./expr-token-safety.nix testContext;
+  expression-keys = import ./expression-keys.nix testContext;
   ifname-safety = import ./ifname-safety.nix testContext;
   log-prefix-safety = import ./log-prefix-safety.nix testContext;
   merged-definitions = import ./merged-definitions.nix testContext;

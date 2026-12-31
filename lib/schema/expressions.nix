@@ -24,6 +24,7 @@ let
     ;
   inherit (import ../word-list.nix { inherit lib; }) conjoin;
   inherit (import ../range-string.nix { }) isRangeString;
+  inherit (import ./expression-keys.nix { inherit lib; }) ctDirKeys ctKeysNeedingDir;
   inherit (primitives) listOrSingleton;
   inherit (primitives.types)
     comment
@@ -45,39 +46,6 @@ let
     socketKey
     tunnelKey
     ;
-
-  # The ct keys nft's JSON parser takes a direction for (ct_dir_keys in
-  # json_parse_ct_expr); it fails any other with a direction ("Direction
-  # not supported by CT key").
-  ctDirKeys = [
-    "l3proto"
-    "saddr"
-    "daddr"
-    "protocol"
-    "proto-src"
-    "proto-dst"
-    "packets"
-    "bytes"
-    "avgpkt"
-    "zone"
-    "ip saddr"
-    "ip daddr"
-    "ip6 saddr"
-    "ip6 daddr"
-  ];
-
-  # The ct keys nft loads only with a direction: `nft -c -j` (1.1.7) fails
-  # each without one ("Invalid argument").
-  ctKeysNeedingDir = [
-    "saddr"
-    "daddr"
-    "proto-src"
-    "proto-dst"
-    "ip saddr"
-    "ip daddr"
-    "ip6 saddr"
-    "ip6 daddr"
-  ];
 
   # The keys nft lists beside an element's value: its Stateful statement
   # (json.c set_elem_expr_json).
