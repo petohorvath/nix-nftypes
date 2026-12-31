@@ -27,6 +27,7 @@
     last.used = 1200;
     limit = {
       rate = 5;
+      burst = 5;
       per = "second";
     };
     quota = {

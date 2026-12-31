@@ -1596,6 +1596,26 @@ in
     expectedError.msg = helpers.refusals.jsonIgnored "element counter";
   };
 
+  # A misspelt element field throws instead of being dropped.
+  testElementUnknownFieldThrows = {
+    expr = one {
+      add.element = {
+        family = "ip";
+        table = "t";
+        name = "s";
+        elem = [
+          {
+            elem = {
+              val = "10.0.0.1";
+              tiemout = 3;
+            };
+          }
+        ];
+      };
+    };
+    expectedError.msg = "unexpected argument 'tiemout'";
+  };
+
   # `nft -s` lists a stateless counter as null; like JSON, text drops it.
   testElementNullStatementOmitted = {
     expr = one {

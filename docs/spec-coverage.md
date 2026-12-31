@@ -285,13 +285,14 @@ renderer refuses it in a raw attrset, because text would load it. The `set-comme
 Element statements are a Read-back shape too: nft lists each element's Stateful
 statement as a `counter`, `quota`, `limit`, `ct count`, or `last` key beside its
 `val`, but its JSON parser reads only `val`, `timeout`, `expires`, and
-`comment`, in nftables 1.1.6 and 1.1.7. JSON input drops the statements, both those keys and a
-`stmt` list, while text loads them when the set declares the same statement.
-Read-back accepts the listed keys through `elemReadBackBody`, input commands
-reject them through `elemBody`, no element takes a `stmt` list, and the text
-renderer refuses them. Set-level statements load identically through JSON and
-text, and give each element its own instance. The `element-statements-ignored-on-json` case of
-`integration-nft-misbehaviour` asserts that nft still ignores them.
+`comment`, in nftables 1.1.6 and 1.1.7. JSON input drops the statements, both
+those keys and a `stmt` list, while text loads them when the set declares the
+same statement. Read-back accepts the listed keys through `elemReadBackBody`,
+input commands reject them through `elemBody`, no element takes a `stmt` list,
+and the text renderer refuses them. Set-level statements load identically
+through JSON and text, and give each element its own instance. The
+`element-statements-ignored-on-json` case of `integration-nft-misbehaviour`
+asserts that nft still ignores them.
 
 A set's or map's `count` is a Read-back shape: nftables 1.1.7 lists the number
 of elements beside a `size`, and its JSON parser never reads one. Read-back

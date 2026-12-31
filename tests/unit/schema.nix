@@ -2457,6 +2457,15 @@ textDriftTests
               last.used = 1200;
             };
           }
+          {
+            elem = {
+              val = "10.0.0.5";
+              "ct count" = {
+                val = 3;
+                inv = true;
+              };
+            };
+          }
         ];
         stmt = [ { counter = null; } ];
       };

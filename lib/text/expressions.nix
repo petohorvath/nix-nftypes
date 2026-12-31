@@ -498,7 +498,7 @@ let
 
   # The keys that hold an element's statements: the Stateful statement
   # tags, as nft lists them, and a raw `stmt` list.
-  elemStatementKeys = statefulStatementTags ++ [ "stmt" ];
+  refusedElemKeys = statefulStatementTags ++ [ "stmt" ];
 
   /*
     Element with options (used inside set element lists). The renderer for
@@ -512,12 +512,12 @@ let
   renderElemIn =
     slot: ctx: body:
     let
-      statementKeys = builtins.filter (key: (body.${key} or null) != null) elemStatementKeys;
+      statementKeys = builtins.filter (key: (body.${key} or null) != null) refusedElemKeys;
     in
     if statementKeys != [ ] then
       primitives.refuseJsonIgnored "element ${builtins.head statementKeys}"
     else
-      renderPlainElemIn slot ctx (removeAttrs body elemStatementKeys);
+      renderPlainElemIn slot ctx (removeAttrs body refusedElemKeys);
 
   renderElem = renderElemIn plainSlot;
 
