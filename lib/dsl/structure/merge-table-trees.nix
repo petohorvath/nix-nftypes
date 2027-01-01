@@ -12,8 +12,9 @@
     without duplicates in first-seen order; equal values stay as written.
   - Every other field set to different values throws at the field's path,
     naming both values and both trees by their position in `dsl.ruleset`.
-    `flags` compares regardless of order and of string vs one-item list;
-    `prio` compares as written.
+    `flags` compares regardless of order, repeats, and of string vs
+    one-item list; `prio` compares as written. A `handle` never conflicts:
+    the first goes on for `declaredBody` to reject.
 
   Malformed trees, collections, bodies, and `rules` fail through the
   same located errors as single-tree preparation.
@@ -24,6 +25,7 @@
   objectKinds,
   requireNamedBodies,
   requireShape,
+  tableOptionKeys,
 }:
 
 let
@@ -41,22 +43,12 @@ let
     sets = [ "elements" ];
   };
 
-  tableOptionKeys = {
-    comment = null;
-    flags = null;
-    handle = null;
-  };
-
   asList = value: if builtins.isList value then value else [ value ];
-
-  # Union two `elements` or `dev` values without duplicates, keeping
-  # first-seen order and leaving equal values as written.
-  mergeUnion = a: b: if a == b then a else lib.unique (asList a ++ asList b);
 
   isStringOrStringList =
     value: builtins.isString value || (builtins.isList value && builtins.all builtins.isString value);
 
-  normaliseFlags = value: lib.sort builtins.lessThan (asList value);
+  normaliseFlags = value: lib.sort builtins.lessThan (lib.unique (asList value));
 
   flagsEqual =
     a: b:
@@ -65,8 +57,8 @@ let
     else
       a == b;
 
-  # Whether `builtins.toJSON` can render `value` without failing or
-  # touching store paths or cyclic attribute sets.
+  # Whether `value` is plain data, which `builtins.toJSON` renders without
+  # failing or copying a path to the store.
   isJsonValue =
     value:
     value == null
@@ -82,6 +74,25 @@ let
       && !(lib.isDerivation value)
       && builtins.all isJsonValue (builtins.attrValues value)
     );
+
+  # `lib.unique`, which compares every pair, in `O(n log n)` for JSON
+  # values: two sets of thousands of elements are common, as in blocklists.
+  uniqueValues =
+    values:
+    let
+      keys = map (value: builtins.unsafeDiscardStringContext (builtins.toJSON value)) values;
+      # The first of several equal names wins in `listToAttrs`.
+      firstIndex = builtins.listToAttrs (lib.imap0 (index: key: lib.nameValuePair key index) keys);
+      isFirst = index: firstIndex.${builtins.elemAt keys index} == index;
+    in
+    if builtins.all isJsonValue values then
+      lib.concatLists (lib.imap0 (index: value: lib.optional (isFirst index) value) values)
+    else
+      lib.unique values;
+
+  # Union two `elements` or `dev` values without duplicates, keeping
+  # first-seen order and leaving equal values as written.
+  mergeUnion = a: b: if a == b then a else uniqueValues (asList a ++ asList b);
 
   renderValue = value: if isJsonValue value then builtins.toJSON value else describe value;
 
@@ -121,7 +132,13 @@ let
         let
           fieldLoc = location.within loc [ field ];
           isUnion = builtins.elem field unionFields;
-          isFlags = field == "flags";
+          isSame =
+            if field == "handle" then
+              _: _: true
+            else if field == "flags" then
+              flagsEqual
+            else
+              a: b: a == b;
           step =
             acc: src:
             if src.value == null then
@@ -141,7 +158,7 @@ let
                 inherit (acc) path;
                 value = mergeUnion acc.value src.value;
               }
-            else if (if isFlags then flagsEqual acc.value src.value else acc.value == src.value) then
+            else if isSame acc.value src.value then
               acc
             else
               location.fail fieldLoc "conflicting values ${renderValue acc.value} in dsl.ruleset child ${acc.path} and ${renderValue src.value} in child ${src.path}";

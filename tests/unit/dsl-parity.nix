@@ -2636,6 +2636,100 @@ in
     ];
   };
 
+  # A name built from a derivation carries string context, which an
+  # attribute name can't.
+  testRulesetExpandsNamesWithStringContext = {
+    expr =
+      let
+        name = "o" + builtins.substring 0 0 "${builtins.toFile "x" "y"}";
+        tables = ruleset: map (command: command.add.table.name) ruleset.nftables;
+      in
+      {
+        single = tables (
+          dsl.ruleset [
+            (dsl.table "inet" name { })
+            (dsl.table "inet" "t" { })
+          ]
+        );
+        merged = tables (
+          dsl.ruleset [
+            (dsl.table "inet" name { })
+            (dsl.table "inet" "o" { })
+          ]
+        );
+      };
+    expected = {
+      single = [
+        "o"
+        "t"
+      ];
+      merged = [ "o" ];
+    };
+  };
+
+  # A repeated flag means the flag once.
+  testRulesetMergesRepeatedFlags = {
+    expr =
+      (builtins.elemAt
+        (dsl.ruleset [
+          (dsl.table "inet" "t" {
+            sets.s = {
+              type = "ipv4_addr";
+              flags = [
+                "interval"
+                "interval"
+              ];
+            };
+          })
+          (dsl.table "inet" "t" { sets.s.flags = "interval"; })
+        ]).nftables
+        1
+      ).add.set.flags;
+    expected = [
+      "interval"
+      "interval"
+    ];
+  };
+
+  # Elements that carry string context or options union like plain ones.
+  testRulesetMergesStructuredElements = {
+    expr =
+      let
+        address = "10.0.0.1" + builtins.substring 0 0 "${builtins.toFile "x" "y"}";
+        timed = val: {
+          elem = {
+            inherit val;
+            timeout = 60;
+          };
+        };
+        merged = dsl.ruleset [
+          (dsl.table "inet" "t" {
+            sets.s = {
+              type = "ipv4_addr";
+              flags = "timeout";
+              elements = [
+                address
+                (timed "10.0.0.2")
+              ];
+            };
+          })
+          (dsl.table "inet" "t" {
+            sets.s.elements = [
+              (timed "10.0.0.2")
+              "10.0.0.3"
+              "10.0.0.1"
+            ];
+          })
+        ];
+      in
+      map (element: element.elem.val or element) (builtins.elemAt merged.nftables 1).add.set.elem;
+    expected = [
+      "10.0.0.1"
+      "10.0.0.2"
+      "10.0.0.3"
+    ];
+  };
+
   # Merging Table trees of the same table: a rules-only tree before the
   # base chain's tree expands once with the base chain first, then rules.
   testRulesetMergesRulesOnlyBeforeBaseChain =

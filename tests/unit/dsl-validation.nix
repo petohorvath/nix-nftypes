@@ -2025,6 +2025,14 @@ let
       ];
       msg = "^nix-nftypes: dsl\\.table inet\\.fw: flags: conflicting values a list in dsl\\.ruleset child 0 and \"dormant\" in child 1$";
     };
+    # A tree takes no `handle`, which says more than that two differ.
+    chainHandles = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input.handle = 1; })
+        (dsl.table "inet" "fw" { chains.input.handle = 2; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.handle: nft ignores a handle on add";
+    };
     setType = {
       children = [
         (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })

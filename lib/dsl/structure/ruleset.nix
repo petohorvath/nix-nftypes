@@ -72,46 +72,41 @@ let
     path: children:
     lib.concatLists (lib.imap0 (index: flattenChild (path ++ [ (toString index) ])) children);
 
-  # Group consecutive Table trees into runs separated by commands, so the
-  # table module can merge trees of the same table without crossing any
-  # command barrier.
+  # Expand each run of Table trees between two commands at once, so the
+  # table module can merge trees of the same table without crossing a
+  # command. The run is expanded at its first tree.
   expandItems =
     items:
     let
-      flush =
-        state:
-        if state.run == [ ] then
-          state
-        else
-          {
-            commands = state.commands ++ expandTables state.run;
-            run = [ ];
-          };
-      step =
-        state: item:
-        if item.isTree then
-          state
-          // {
-            run = state.run ++ [
-              {
-                inherit (item) path;
-                tree = item.value;
-              }
-            ];
+      isTreeAt =
+        index: index >= 0 && index < builtins.length items && (builtins.elemAt items index).isTree;
+      # The run's items from `start` on. `genericClosure` keeps a long run
+      # from nesting calls.
+      runFrom =
+        start:
+        map ({ key }: builtins.elemAt items key) (
+          builtins.genericClosure {
+            startSet = [ { key = start; } ];
+            operator = { key }: lib.optional (isTreeAt (key + 1)) { key = key + 1; };
           }
-        else
-          let
-            flushed = flush state;
-          in
-          flushed // { commands = flushed.commands ++ [ item.value ]; };
-      done = flush (
-        lib.foldl' step {
-          commands = [ ];
-          run = [ ];
-        } items
-      );
+        );
     in
-    done.commands;
+    lib.concatLists (
+      lib.imap0 (
+        index: item:
+        if !item.isTree then
+          [ item.value ]
+        else if isTreeAt (index - 1) then
+          [ ]
+        else
+          expandTables (
+            map (entry: {
+              inherit (entry) path;
+              tree = entry.value;
+            }) (runFrom index)
+          )
+      ) items
+    );
 in
 {
   /*

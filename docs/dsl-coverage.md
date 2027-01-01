@@ -24,8 +24,10 @@ rendering `dsl.ruleset [...]` or calling `toTextBlock*`. Both paths share
 [`lib/table.nix`](../lib/table.nix), which keeps rules with their chains until
 command expansion needs a flat list. Its prepared table shape stays private;
 block emission passes each chain's rules directly to the text spelling helper.
-Command builders validate their own bodies before wrapping them in commands,
-and statement and expression builders validate the values they build.
+`dsl.ruleset` merges Table trees of one table that have no command between them
+before it prepares them. Command builders validate their own bodies before
+wrapping them in commands, and statement and expression builders validate the
+values they build.
 
 ## Covered surfaces
 

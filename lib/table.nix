@@ -1,7 +1,7 @@
 /*
-  One table tree, two renderings: `expandTable` turns a Table tree into
-  imperative commands, and `toTextBlock` / `toTextBlockPretty` render it in
-  block form. Preparation keeps validated rules with their chains; only
+  One table tree, two renderings: `expandTables` turns Table trees into
+  imperative commands, merging those of one table, and `toTextBlock` /
+  `toTextBlockPretty` render one in block form. Preparation keeps validated rules with their chains; only
   command expansion flattens them. The prepared shape is private to this
   module, so block rendering never has to recover ownership from commands or
   pass rules through the text renderer's formatting context.
@@ -100,6 +100,13 @@ let
   ]
   ++ sortedNames objectKinds;
 
+  # The keys of a Table tree body that go to the table's own declaration.
+  tableOptionKeys = {
+    flags = null;
+    comment = null;
+    handle = null;
+  };
+
   # Reject unknown keys on a Table tree body. `handle` goes on with the
   # table's options for `declaredBody` to reject; a singular kind name
   # points to its plural.
@@ -131,6 +138,7 @@ let
       objectKinds
       requireNamedBodies
       requireShape
+      tableOptionKeys
       ;
   };
 
@@ -192,11 +200,7 @@ let
         "name"
       ];
       checkedBody = checkTableBody tree body;
-      tableOptions = builtins.intersectAttrs {
-        flags = null;
-        comment = null;
-        handle = null;
-      } checkedBody;
+      tableOptions = builtins.intersectAttrs tableOptionKeys checkedBody;
       scope = {
         inherit family;
         table = name;
@@ -233,70 +237,46 @@ let
     ++ map (object: add object.kind object.body) table.objects
     ++ lib.concatMap (chain: map (add "rule") chain.rules) table.chains;
 
-  # Key a Table tree by `(family, name)` for grouping. A tree whose family
-  # or name isn't a string stays ungrouped and fails in `prepareTable`.
+  # A Table tree's family and name as one attribute name, which can't carry
+  # string context. A family or name that isn't a string gives null, and the
+  # tree expands alone to fail in `prepareTable`.
   tableKey =
-    tree:
-    if builtins.isString tree.family && builtins.isString tree.name then
-      builtins.toJSON [
-        tree.family
-        tree.name
-      ]
+    { family, name, ... }:
+    if builtins.isString family && builtins.isString name then
+      builtins.unsafeDiscardStringContext (
+        builtins.toJSON [
+          family
+          name
+        ]
+      )
     else
       null;
 
-  # Group a run of consecutive Table trees by `(family, name)`, keeping the
-  # position of the first tree of each table.
-  groupRun =
-    entries:
-    let
-      step =
-        acc: entry:
-        let
-          key = tableKey entry.tree;
-        in
-        if key == null then
-          acc // { order = acc.order ++ [ { entries = [ entry ]; } ]; }
-        else if acc.byKey ? ${key} then
-          acc
-          // {
-            byKey = acc.byKey // {
-              ${key} = acc.byKey.${key} ++ [ entry ];
-            };
-          }
-        else
-          {
-            order = acc.order ++ [ { inherit key; } ];
-            byKey = acc.byKey // {
-              ${key} = [ entry ];
-            };
-          };
-      grouped = lib.foldl' step {
-        order = [ ];
-        byKey = { };
-      } entries;
-    in
-    map (slot: if slot ? key then grouped.byKey.${slot.key} else slot.entries) grouped.order;
-
-  expandGroup =
-    entries:
-    if builtins.length entries == 1 then
-      expandTable (builtins.head entries).tree
-    else
-      expandTable (mergeTableTrees entries);
-
   /*
-    Expand a run of consecutive Table trees (`[ { path; tree; } ]`) from
-    `dsl.ruleset`. Trees of the same `(family, name)` merge before
-    Expansion and expand once at the first tree's position; a table with a
-    single tree expands through `expandTable` unchanged.
+    Expand a run of Table trees with no command between them. `entries` is
+    `[ { path; tree; } ]`, where `path` is the tree's position among the
+    children of `dsl.ruleset`. Trees of one table merge
+    (./dsl/structure/merge-table-trees.nix) and expand once, at the position
+    of the first; a table's only tree expands as it is.
   */
   expandTables =
     entries:
-    if builtins.length entries == 1 then
-      expandTable (builtins.head entries).tree
-    else
-      lib.concatMap expandGroup (groupRun entries);
+    let
+      keyed = map (entry: entry // { key = tableKey entry.tree; }) entries;
+      byKey = builtins.groupBy (entry: entry.key) (builtins.filter (entry: entry.key != null) keyed);
+      expandAtFirst =
+        entry:
+        let
+          group = byKey.${entry.key};
+        in
+        if entry.key == null || builtins.length group == 1 then
+          expandTable entry.tree
+        else if entry.path == (builtins.head group).path then
+          expandTable (mergeTableTrees group)
+        else
+          [ ];
+    in
+    lib.concatMap expandAtFirst keyed;
 
   /*
     Render one Table tree's contents in block form. `api` names the
@@ -325,7 +305,7 @@ let
       builtins.deepSeq table.body (render table);
 in
 {
-  inherit expandTable expandTables;
+  inherit expandTables;
 
   /*
     Render a Table tree for a host module that supplies the

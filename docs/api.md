@@ -620,9 +620,9 @@ source-list order. This covers dependencies made explicit by the table tree;
 dependencies hidden in raw nested bodies remain the caller's responsibility.
 
 `dsl.ruleset` merges Table trees of the same family and name before Expansion
-and expands the merged tree once, at the position of the first of them, so
-modules contributing to one table do not depend on evaluation order. Nested
-lists flatten first, and any built command, raw command, or command spliced from
+and expands the merged tree once, at the position of the first of them, so a
+module can add rules to a base chain that a later tree declares. Nested lists
+flatten first, and any built command, raw command, or command spliced from
 a ruleset is a barrier: only trees between two barriers merge, so commands such
 as `flush.table`, `delete.table`, or `add.rule` keep their ordering relative to
 trees on either side. Trees of other tables, empty nested lists, and empty
@@ -640,11 +640,18 @@ When trees of one table merge:
 - Set and map `elements`, and a chain's or flowtable's `dev`, union without
   duplicates in first-seen order; equal values stay as written.
 - Every other field set to different values throws at the field's path, naming
-  both values and both trees by their child position in `dsl.ruleset`, as in
-  `nix-nftypes: dsl.table inet.fw: chains.input.policy: conflicting values
-"drop" in dsl.ruleset child 0 and "accept" in child 2.1`. `flags` compares
-  regardless of order and of string versus one-item list; `prio` compares as
-  written without resolving symbols.
+  both values and both trees by their child position in `dsl.ruleset`. `flags`
+  compares regardless of order, repeats, and of string versus one-item list.
+  `prio` compares as written, so `"filter"` and `0` conflict.
+
+```text
+nix-nftypes: dsl.table inet.fw: chains.input.policy: conflicting values "drop" in dsl.ruleset child 0 and "accept" in child 2.1
+```
+
+Merging can change the order in which base chains are added: a table's chains
+are added together, in name order. nft runs chains with the same hook and
+priority in an order that depends on when each was added, so give them distinct
+`prio` values when their order matters.
 
 A table contributed by a single tree expands unchanged.
 
