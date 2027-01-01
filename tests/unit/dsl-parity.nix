@@ -31,6 +31,9 @@ let
   pr = parity nftlib.types.ruleset;
   pc = parity nftlib.types.command;
 
+  # An empty string that carries string context, as a derivation's name does.
+  emptyWithContext = builtins.substring 0 0 "${builtins.toFile "x" "y"}";
+
   # The ct keys nft loads only with a direction, by test name suffix. The
   # parse check loads each (tests/fixtures/parse-check.nix).
   ctKeysNeedingDir = {
@@ -2638,97 +2641,137 @@ in
 
   # A name built from a derivation carries string context, which an
   # attribute name can't.
-  testRulesetExpandsNamesWithStringContext = {
-    expr =
-      let
-        name = "o" + builtins.substring 0 0 "${builtins.toFile "x" "y"}";
-        tables = ruleset: map (command: command.add.table.name) ruleset.nftables;
-      in
+  testRulesetExpandsNameWithStringContext =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" ("o" + emptyWithContext) { })
+        (dsl.table "inet" "t" { })
+      ])
       {
-        single = tables (
-          dsl.ruleset [
-            (dsl.table "inet" name { })
-            (dsl.table "inet" "t" { })
-          ]
-        );
-        merged = tables (
-          dsl.ruleset [
-            (dsl.table "inet" name { })
-            (dsl.table "inet" "o" { })
-          ]
-        );
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "o";
+            };
+          }
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+        ];
       };
-    expected = {
-      single = [
-        "o"
-        "t"
-      ];
-      merged = [ "o" ];
-    };
-  };
+  testRulesetMergesNameWithStringContext =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" ("o" + emptyWithContext) { })
+        (dsl.table "inet" "o" { })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "o";
+            };
+          }
+        ];
+      };
 
-  # A repeated flag means the flag once.
-  testRulesetMergesRepeatedFlags = {
-    expr =
-      (builtins.elemAt
-        (dsl.ruleset [
-          (dsl.table "inet" "t" {
-            sets.s = {
+  # A repeated flag means the flag once, so these flags don't conflict.
+  testRulesetMergesRepeatedFlags =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "t" {
+          sets.s = {
+            type = "ipv4_addr";
+            flags = [
+              "interval"
+              "interval"
+            ];
+          };
+        })
+        (dsl.table "inet" "t" { sets.s.flags = "interval"; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "t";
+              name = "s";
               type = "ipv4_addr";
               flags = [
                 "interval"
                 "interval"
               ];
             };
-          })
-          (dsl.table "inet" "t" { sets.s.flags = "interval"; })
-        ]).nftables
-        1
-      ).add.set.flags;
-    expected = [
-      "interval"
-      "interval"
-    ];
-  };
+          }
+        ];
+      };
 
   # Elements that carry string context or options union like plain ones.
-  testRulesetMergesStructuredElements = {
-    expr =
-      let
-        address = "10.0.0.1" + builtins.substring 0 0 "${builtins.toFile "x" "y"}";
-        timed = val: {
-          elem = {
-            inherit val;
-            timeout = 60;
-          };
+  testRulesetMergesStructuredElements =
+    let
+      timed = {
+        elem = {
+          val = "10.0.0.2";
+          timeout = 60;
         };
-        merged = dsl.ruleset [
-          (dsl.table "inet" "t" {
-            sets.s = {
+      };
+    in
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "t" {
+          sets.s = {
+            type = "ipv4_addr";
+            flags = "timeout";
+            elements = [
+              ("10.0.0.1" + emptyWithContext)
+              timed
+            ];
+          };
+        })
+        (dsl.table "inet" "t" {
+          sets.s.elements = [
+            timed
+            "10.0.0.3"
+            "10.0.0.1"
+          ];
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "t";
+              name = "s";
               type = "ipv4_addr";
               flags = "timeout";
-              elements = [
-                address
-                (timed "10.0.0.2")
+              elem = [
+                "10.0.0.1"
+                timed
+                "10.0.0.3"
               ];
             };
-          })
-          (dsl.table "inet" "t" {
-            sets.s.elements = [
-              (timed "10.0.0.2")
-              "10.0.0.3"
-              "10.0.0.1"
-            ];
-          })
+          }
         ];
-      in
-      map (element: element.elem.val or element) (builtins.elemAt merged.nftables 1).add.set.elem;
-    expected = [
-      "10.0.0.1"
-      "10.0.0.2"
-      "10.0.0.3"
-    ];
-  };
+      };
 
   # Merging Table trees of the same table: a rules-only tree before the
   # base chain's tree expands once with the base chain first, then rules.
