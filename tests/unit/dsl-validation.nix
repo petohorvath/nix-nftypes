@@ -1946,6 +1946,247 @@ let
         expected = "@s";
       };
     };
+
+  # ----- merged Table trees (lib/dsl/structure/merge-table-trees.nix) ----
+
+  # Conflicts on table, chain, and named-object fields must name the tree,
+  # the field path, both values (safely, even for functions/paths), and
+  # both trees' positions in `dsl.ruleset`.
+  mergeConflictCases = {
+    tableComment = {
+      children = [
+        (dsl.table "inet" "fw" { comment = "first"; })
+        (dsl.table "inet" "fw" { comment = "second"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: comment: conflicting values \"first\" in dsl\\.ruleset child 0 and \"second\" in child 1$";
+    };
+    tableFlags = {
+      children = [
+        (dsl.table "inet" "fw" { flags = "dormant"; })
+        (dsl.table "inet" "fw" {
+          flags = [
+            "dormant"
+            "owner"
+          ];
+        })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: flags: conflicting values \"dormant\" in dsl\\.ruleset child 0 and \\[\"dormant\",\"owner\"\\] in child 1$";
+    };
+    chainPolicyNested = {
+      children = [
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+            policy = "drop";
+          };
+        })
+        (dsl.table "inet" "other" { })
+        [
+          (dsl.table "inet" "other" { })
+          (dsl.table "inet" "fw" { chains.input.policy = "accept"; })
+        ]
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.policy: conflicting values \"drop\" in dsl\\.ruleset child 0 and \"accept\" in child 2\\.1$";
+    };
+    chainPolicyThreeTreesNamesSetter = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input.rules = [ [ dsl.accept ] ]; })
+        (dsl.table "inet" "fw" { chains.input.policy = "drop"; })
+        (dsl.table "inet" "fw" { chains.input.policy = "accept"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.policy: conflicting values \"drop\" in dsl\\.ruleset child 1 and \"accept\" in child 2$";
+    };
+    chainPrioNoSymbolResolution = {
+      children = [
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = "filter";
+          };
+        })
+        (dsl.table "inet" "fw" { chains.input.prio = 0; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.prio: conflicting values \"filter\" in dsl\\.ruleset child 0 and 0 in child 1$";
+    };
+    chainPolicyFunctionValue = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input.policy = "drop"; })
+        (dsl.table "inet" "fw" { chains.input.policy = x: x; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.policy: conflicting values \"drop\" in dsl\\.ruleset child 0 and a function in child 1$";
+    };
+    tableFlagsNonStringList = {
+      children = [
+        (dsl.table "inet" "fw" { flags = [ (x: x) ]; })
+        (dsl.table "inet" "fw" { flags = "dormant"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: flags: conflicting values a list in dsl\\.ruleset child 0 and \"dormant\" in child 1$";
+    };
+    setType = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })
+        (dsl.table "inet" "fw" { sets.s.type = "ipv6_addr"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\.type: conflicting values \"ipv4_addr\" in dsl\\.ruleset child 0 and \"ipv6_addr\" in child 1$";
+    };
+    setFlags = {
+      children = [
+        (dsl.table "inet" "fw" {
+          sets.s = {
+            type = "ipv4_addr";
+            flags = [ "interval" ];
+          };
+        })
+        (dsl.table "inet" "fw" { sets.s.flags = [ "timeout" ]; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\.flags: conflicting values \\[\"interval\"\\] in dsl\\.ruleset child 0 and \\[\"timeout\"\\] in child 1$";
+    };
+    quotaBytes = {
+      children = [
+        (dsl.table "inet" "fw" { quotas.q.bytes = 100; })
+        (dsl.table "inet" "fw" { quotas.q.bytes = 200; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: quotas\\.q\\.bytes: conflicting values 100 in dsl\\.ruleset child 0 and 200 in child 1$";
+    };
+  };
+
+  # Malformed inputs when several trees contribute to one table must still
+  # raise the library's located errors, never a bare Nix type error.
+  mergeMalformedCases = {
+    chainsList = {
+      children = [
+        (dsl.table "inet" "fw" { chains = [ ]; })
+        (dsl.table "inet" "fw" { chains.input = { }; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains: expected an attribute set of chain bodies, got a list$";
+    };
+    chainsMkIf = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input = { }; })
+        (dsl.table "inet" "fw" { chains = lib.mkIf true { }; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains: got lib\\.mkIf,";
+    };
+    setsString = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })
+        (dsl.table "inet" "fw" { sets = "/bad"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets: expected an attribute set of set bodies, got a string$";
+    };
+    rulesNotList = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input.rules = [ [ dsl.accept ] ]; })
+        (dsl.table "inet" "fw" { chains.input.rules = { }; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.rules: expected a list of rules, got a set$";
+    };
+    rulesNull = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input.rules = [ [ dsl.accept ] ]; })
+        (dsl.table "inet" "fw" { chains.input.rules = null; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.rules: expected a list of rules, got a null$";
+    };
+    chainBodyString = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input = { }; })
+        (dsl.table "inet" "fw" { chains.input = "/bad"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input: expected an attribute set of fields, got a string$";
+    };
+    chainBodyFunction = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input = { }; })
+        (dsl.table "inet" "fw" { chains.input = x: x; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input: expected an attribute set of fields, got a lambda$";
+    };
+    chainBodyMkIf = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input = { }; })
+        (dsl.table "inet" "fw" { chains.input = lib.mkIf true { }; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input: got lib\\.mkIf,";
+    };
+    chainBodyModuleAttr = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input = { }; })
+        (dsl.table "inet" "fw" { chains.input._module.check = false; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\._module: a body takes the schema's fields only$";
+    };
+    objectBodyString = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })
+        (dsl.table "inet" "fw" { sets.s = "/bad"; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s: expected an attribute set of fields, got a string$";
+    };
+    objectBodyFunction = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })
+        (dsl.table "inet" "fw" { sets.s = x: x; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s: expected an attribute set of fields, got a lambda$";
+    };
+    objectBodyMkIf = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })
+        (dsl.table "inet" "fw" { sets.s = lib.mkIf true { }; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s: got lib\\.mkIf,";
+    };
+    objectBodyModuleAttr = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.type = "ipv4_addr"; })
+        (dsl.table "inet" "fw" { sets.s._module.check = false; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\._module: a body takes the schema's fields only$";
+    };
+    unknownTableKey = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input = { }; })
+        (dsl.table "inet" "fw" { bogus = 1; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: unsupported key\\(s\\): bogus; a Table tree takes ";
+    };
+    incompleteBaseChainAfterMerge = {
+      children = [
+        (dsl.table "inet" "fw" { chains.input.type = "filter"; })
+        (dsl.table "inet" "fw" { chains.input.hook = "input"; })
+      ];
+      msg = "chains\\.input: not of type `chain body with type, hook and prio";
+    };
+    ruleIndexCountsInMergedChain = {
+      children = [
+        (dsl.table "inet" "fw" {
+          chains.input.rules = [
+            [ dsl.accept ]
+            [ dsl.drop ]
+          ];
+        })
+        (dsl.table "inet" "fw" {
+          chains.input.rules = [ dsl.drop ];
+        })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains\\.input\\.rules\\.2: ";
+    };
+  };
+
+  mergeTableTreeTests = lib.concatMapAttrs (name: case: {
+    "testMergeTableTreeThrows_${name}" = {
+      expr = toJson (dsl.ruleset case.children);
+      expectedError.msg = case.msg;
+    };
+    "testMergeTableTreeCatchable_${name}" = {
+      expr = (builtins.tryEval (builtins.deepSeq (toJson (dsl.ruleset case.children)) null)).success;
+      expected = false;
+    };
+  }) (mergeConflictCases // mergeMalformedCases);
 in
 {
   # Building a table or ruleset stays lazy; only rendering validates.
@@ -3142,3 +3383,4 @@ in
 // refusalNamesTheRendererTests
 // tableTreeTests
 // namePositionTests
+// mergeTableTreeTests

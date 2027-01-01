@@ -93,6 +93,47 @@ let
 
   requireNamedBodies = noun: requireShape builtins.isAttrs "an attribute set of ${noun} bodies";
 
+  allowedBodyKeys = [
+    "flags"
+    "comment"
+    "chains"
+  ]
+  ++ sortedNames objectKinds;
+
+  # Reject unknown keys on a Table tree body. `handle` goes on with the
+  # table's options for `declaredBody` to reject; a singular kind name
+  # points to its plural.
+  checkTableBody =
+    tree: body:
+    let
+      unknownBodyKeys = lib.subtractLists (allowedBodyKeys ++ [ "handle" ]) (sortedNames body);
+      misspelledPlurals = builtins.filter (key: treeKeysBySingular ? ${key}) unknownBodyKeys;
+    in
+    if unknownBodyKeys == [ ] then
+      body
+    else
+      location.fail tree (
+        "unsupported key(s): ${lib.concatStringsSep ", " unknownBodyKeys}; a Table tree takes ${lib.concatStringsSep ", " allowedBodyKeys}"
+        +
+          lib.optionalString (misspelledPlurals != [ ])
+            "; write ${
+              lib.concatMapStringsSep " and " (
+                key: "`${treeKeysBySingular.${key}}` for `${key}`"
+              ) misspelledPlurals
+            }"
+        + lib.optionalString (builtins.elem "elements" unknownBodyKeys) "; give a set or map its elements in its body, as `sets.<name>.elements` or `maps.<name>.elements`, or add them to a set defined elsewhere with `add.element`"
+      );
+
+  mergeTableTrees = import ./dsl/structure/merge-table-trees.nix {
+    inherit
+      checkTableBody
+      lib
+      objectKinds
+      requireNamedBodies
+      requireShape
+      ;
+  };
+
   # `tree` is the table tree's location (./dsl/internal/location.nix). An
   # object's key is the name it declares.
   prepareObject =
@@ -150,32 +191,7 @@ let
         "family"
         "name"
       ];
-      allowedBodyKeys = [
-        "flags"
-        "comment"
-        "chains"
-      ]
-      ++ sortedNames objectKinds;
-      # A `handle` goes on with the table's options, for `declaredBody` to
-      # reject.
-      unknownBodyKeys = lib.subtractLists (allowedBodyKeys ++ [ "handle" ]) (sortedNames body);
-      # A singular kind name, such as `set`, is a misspelled plural key.
-      misspelledPlurals = builtins.filter (key: treeKeysBySingular ? ${key}) unknownBodyKeys;
-      checkedBody =
-        if unknownBodyKeys == [ ] then
-          body
-        else
-          location.fail tree (
-            "unsupported key(s): ${lib.concatStringsSep ", " unknownBodyKeys}; a Table tree takes ${lib.concatStringsSep ", " allowedBodyKeys}"
-            +
-              lib.optionalString (misspelledPlurals != [ ])
-                "; write ${
-                  lib.concatMapStringsSep " and " (
-                    key: "`${treeKeysBySingular.${key}}` for `${key}`"
-                  ) misspelledPlurals
-                }"
-            + lib.optionalString (builtins.elem "elements" unknownBodyKeys) "; give a set or map its elements in its body, as `sets.<name>.elements` or `maps.<name>.elements`, or add them to a set defined elsewhere with `add.element`"
-          );
+      checkedBody = checkTableBody tree body;
       tableOptions = builtins.intersectAttrs {
         flags = null;
         comment = null;
@@ -217,6 +233,71 @@ let
     ++ map (object: add object.kind object.body) table.objects
     ++ lib.concatMap (chain: map (add "rule") chain.rules) table.chains;
 
+  # Key a Table tree by `(family, name)` for grouping. A tree whose family
+  # or name isn't a string stays ungrouped and fails in `prepareTable`.
+  tableKey =
+    tree:
+    if builtins.isString tree.family && builtins.isString tree.name then
+      builtins.toJSON [
+        tree.family
+        tree.name
+      ]
+    else
+      null;
+
+  # Group a run of consecutive Table trees by `(family, name)`, keeping the
+  # position of the first tree of each table.
+  groupRun =
+    entries:
+    let
+      step =
+        acc: entry:
+        let
+          key = tableKey entry.tree;
+        in
+        if key == null then
+          acc // { order = acc.order ++ [ { entries = [ entry ]; } ]; }
+        else if acc.byKey ? ${key} then
+          acc
+          // {
+            byKey = acc.byKey // {
+              ${key} = acc.byKey.${key} ++ [ entry ];
+            };
+          }
+        else
+          {
+            order = acc.order ++ [ { inherit key; } ];
+            byKey = acc.byKey // {
+              ${key} = [ entry ];
+            };
+          };
+      grouped = lib.foldl' step {
+        order = [ ];
+        byKey = { };
+      } entries;
+    in
+    map (slot: if slot ? key then grouped.byKey.${slot.key} else slot.entries) grouped.order;
+
+  expandGroup =
+    entries:
+    if builtins.length entries == 1 then
+      expandTable (builtins.head entries).tree
+    else
+      expandTable (mergeTableTrees entries);
+
+  /*
+    Expand a run of consecutive Table trees (`[ { path; tree; } ]`) from
+    `dsl.ruleset`. Trees of the same `(family, name)` merge before
+    Expansion and expand once at the first tree's position; a table with a
+    single tree expands through `expandTable` unchanged.
+  */
+  expandTables =
+    entries:
+    if builtins.length entries == 1 then
+      expandTable (builtins.head entries).tree
+    else
+      lib.concatMap expandGroup (groupRun entries);
+
   /*
     Render one Table tree's contents in block form. `api` names the
     renderer in errors, `pretty` selects multi-line output, and `tree` is
@@ -244,7 +325,7 @@ let
       builtins.deepSeq table.body (render table);
 in
 {
-  inherit expandTable;
+  inherit expandTable expandTables;
 
   /*
     Render a Table tree for a host module that supplies the

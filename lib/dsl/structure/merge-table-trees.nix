@@ -1,0 +1,292 @@
+/*
+  Merge Table trees of the same table before Expansion, so modules that
+  each contribute a `dsl.table` for one `(family, name)` compose into a
+  single table declaration.
+
+  - Chains and each named-object collection union by name; bodies of the
+    same name merge field by field, and the merged tree is validated as a
+    whole so partial base-chain fields split across trees are allowed.
+  - A null field counts as unset, as `declaredBody` drops null fields.
+  - A chain's `rules` concatenate in list order.
+  - Set and map `elements`, and a chain's or flowtable's `dev`, union
+    without duplicates in first-seen order; equal values stay as written.
+  - Every other field set to different values throws at the field's path,
+    naming both values and both trees by their position in `dsl.ruleset`.
+    `flags` compares regardless of order and of string vs one-item list;
+    `prio` compares as written.
+
+  Malformed trees, collections, bodies, and `rules` fail through the
+  same located errors as single-tree preparation.
+*/
+{
+  checkTableBody,
+  lib,
+  objectKinds,
+  requireNamedBodies,
+  requireShape,
+}:
+
+let
+  inherit (import ../../describe.nix { inherit lib; }) describe;
+  inherit (import ../../module-property.nix { inherit lib; }) isModuleProperty modulePropertyMessage;
+  location = import ../internal/location.nix { inherit lib; };
+  requireBody = import ../internal/require-body.nix { inherit lib; };
+  tableTreeMarker = import ../../table-tree-marker.nix { };
+
+  # Fields whose values union without duplicates in first-seen order, by
+  # named-object plural key. Chains union `dev` as well.
+  unionFieldsByKind = {
+    flowtables = [ "dev" ];
+    maps = [ "elements" ];
+    sets = [ "elements" ];
+  };
+
+  tableOptionKeys = {
+    comment = null;
+    flags = null;
+    handle = null;
+  };
+
+  asList = value: if builtins.isList value then value else [ value ];
+
+  # Union two `elements` or `dev` values without duplicates, keeping
+  # first-seen order and leaving equal values as written.
+  mergeUnion = a: b: if a == b then a else lib.unique (asList a ++ asList b);
+
+  isStringOrStringList =
+    value: builtins.isString value || (builtins.isList value && builtins.all builtins.isString value);
+
+  normaliseFlags = value: lib.sort builtins.lessThan (asList value);
+
+  flagsEqual =
+    a: b:
+    if isStringOrStringList a && isStringOrStringList b then
+      normaliseFlags a == normaliseFlags b
+    else
+      a == b;
+
+  # Whether `builtins.toJSON` can render `value` without failing or
+  # touching store paths or cyclic attribute sets.
+  isJsonValue =
+    value:
+    value == null
+    || builtins.isBool value
+    || builtins.isInt value
+    || builtins.isFloat value
+    || builtins.isString value
+    || (builtins.isList value && builtins.all isJsonValue value)
+    || (
+      builtins.isAttrs value
+      && !(value ? _type)
+      && !(value ? __functor)
+      && !(lib.isDerivation value)
+      && builtins.all isJsonValue (builtins.attrValues value)
+    );
+
+  renderValue = value: if isJsonValue value then builtins.toJSON value else describe value;
+
+  requireCollection =
+    noun: loc: value:
+    if isModuleProperty value then
+      location.fail loc (modulePropertyMessage {
+        inherit value;
+      })
+    else
+      requireNamedBodies noun loc value;
+
+  requireRules =
+    loc: value:
+    if isModuleProperty value then
+      location.fail loc (modulePropertyMessage {
+        inherit value;
+      })
+    else
+      requireShape builtins.isList "a list of rules" loc value;
+
+  /*
+    Merge the fields of one body (table options, chain without `rules`,
+    or a named object) across `sources`, each `{ path; body; }`, at `loc`.
+    Tracks the child path that first set each field so a conflict names
+    the two trees that actually disagreed.
+  */
+  mergeFieldMap =
+    {
+      loc,
+      unionFields,
+    }:
+    sources:
+    let
+      mergeOneField =
+        field: fieldSources:
+        let
+          fieldLoc = location.within loc [ field ];
+          isUnion = builtins.elem field unionFields;
+          isFlags = field == "flags";
+          step =
+            acc: src:
+            if src.value == null then
+              acc
+            else if acc == null then
+              src
+            else if isModuleProperty acc.value then
+              location.fail fieldLoc (modulePropertyMessage {
+                inherit (acc) value;
+              })
+            else if isModuleProperty src.value then
+              location.fail fieldLoc (modulePropertyMessage {
+                inherit (src) value;
+              })
+            else if isUnion then
+              {
+                inherit (acc) path;
+                value = mergeUnion acc.value src.value;
+              }
+            else if (if isFlags then flagsEqual acc.value src.value else acc.value == src.value) then
+              acc
+            else
+              location.fail fieldLoc "conflicting values ${renderValue acc.value} in dsl.ruleset child ${acc.path} and ${renderValue src.value} in child ${src.path}";
+        in
+        lib.foldl' step null fieldSources;
+
+      allFields = lib.unique (lib.concatMap (src: builtins.attrNames src.body) sources);
+    in
+    lib.foldl' (
+      acc: field:
+      let
+        fieldSources = lib.concatMap (
+          src:
+          lib.optional (src.body ? ${field}) {
+            inherit (src) path;
+            value = src.body.${field};
+          }
+        ) sources;
+        result = mergeOneField field fieldSources;
+      in
+      if result == null then acc else acc // { ${field} = result.value; }
+    ) { } allFields;
+
+  mergeChains =
+    treeLoc: checkedEntries:
+    let
+      chainsLoc = location.within treeLoc [ "chains" ];
+      entriesWithChains = lib.concatMap (
+        entry:
+        lib.optional (entry.body ? chains) {
+          inherit (entry) path;
+          chains = requireCollection "chain" chainsLoc entry.body.chains;
+        }
+      ) checkedEntries;
+      chainNames = lib.unique (lib.concatMap (entry: builtins.attrNames entry.chains) entriesWithChains);
+      mergeOneChain =
+        chainName:
+        let
+          chainLoc = location.within chainsLoc [ chainName ];
+          sources = lib.concatMap (
+            entry:
+            lib.optional (entry.chains ? ${chainName}) {
+              inherit (entry) path;
+              body = requireBody chainLoc entry.chains.${chainName};
+            }
+          ) entriesWithChains;
+          rulesLoc = location.within chainLoc [ "rules" ];
+          hasRules = builtins.any (src: src.body ? rules) sources;
+          mergedRules = lib.concatMap (
+            src: lib.optionals (src.body ? rules) (requireRules rulesLoc src.body.rules)
+          ) sources;
+          mergedFields = mergeFieldMap {
+            loc = chainLoc;
+            unionFields = [ "dev" ];
+          } (map (src: src // { body = removeAttrs src.body [ "rules" ]; }) sources);
+        in
+        mergedFields // lib.optionalAttrs hasRules { rules = mergedRules; };
+    in
+    if entriesWithChains == [ ] then
+      null
+    else
+      builtins.listToAttrs (map (name: lib.nameValuePair name (mergeOneChain name)) chainNames);
+
+  mergeObjectKind =
+    treeLoc: pluralKey: checkedEntries:
+    let
+      kindLoc = location.within treeLoc [ pluralKey ];
+      inherit (objectKinds.${pluralKey}) tag;
+      entriesWithKind = lib.concatMap (
+        entry:
+        lib.optional (entry.body ? ${pluralKey}) {
+          inherit (entry) path;
+          objects = requireCollection tag kindLoc entry.body.${pluralKey};
+        }
+      ) checkedEntries;
+      objectNames = lib.unique (lib.concatMap (entry: builtins.attrNames entry.objects) entriesWithKind);
+      unionFields = unionFieldsByKind.${pluralKey} or [ ];
+      mergeOneObject =
+        objectName:
+        let
+          objectLoc = location.within kindLoc [ objectName ];
+          sources = lib.concatMap (
+            entry:
+            lib.optional (entry.objects ? ${objectName}) {
+              inherit (entry) path;
+              body = requireBody objectLoc entry.objects.${objectName};
+            }
+          ) entriesWithKind;
+        in
+        mergeFieldMap {
+          loc = objectLoc;
+          inherit unionFields;
+        } sources;
+    in
+    builtins.listToAttrs (map (name: lib.nameValuePair name (mergeOneObject name)) objectNames);
+in
+# `entries` is a list of `{ path; tree; }` for the same `(family, name)`.
+entries:
+let
+  first = (builtins.head entries).tree;
+  inherit (first) family name;
+  treeLoc = location.tableTree family name;
+
+  checkedEntries = map (
+    entry:
+    let
+      rawBody = removeAttrs entry.tree [
+        "_type"
+        "family"
+        "name"
+      ];
+    in
+    {
+      inherit (entry) path;
+      body = checkTableBody treeLoc rawBody;
+    }
+  ) entries;
+
+  mergedTableOptions =
+    mergeFieldMap
+      {
+        loc = treeLoc;
+        unionFields = [ ];
+      }
+      (
+        map (entry: {
+          inherit (entry) path;
+          body = builtins.intersectAttrs tableOptionKeys entry.body;
+        }) checkedEntries
+      );
+
+  mergedChains = mergeChains treeLoc checkedEntries;
+
+  presentKinds = builtins.filter (kind: builtins.any (entry: entry.body ? ${kind}) checkedEntries) (
+    builtins.attrNames objectKinds
+  );
+
+  mergedObjects = builtins.listToAttrs (
+    map (kind: lib.nameValuePair kind (mergeObjectKind treeLoc kind checkedEntries)) presentKinds
+  );
+in
+{
+  _type = tableTreeMarker.type;
+  inherit family name;
+}
+// mergedTableOptions
+// lib.optionalAttrs (mergedChains != null) { chains = mergedChains; }
+// mergedObjects

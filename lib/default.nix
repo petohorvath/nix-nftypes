@@ -96,7 +96,7 @@ let
     expressionBodies = expressions.all;
     inherit (commands) resetOrder;
     inherit rulesetEntry;
-    inherit (tables) expandTable;
+    inherit (tables) expandTables;
   };
   compatibility = import ./compatibility.nix {
     enums = primitives.enumValues;
