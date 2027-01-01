@@ -51,11 +51,10 @@ including:
   cases.
 
 `ct count` objects and `ct count` object references require nftables 1.1.7 or
-later; earlier versions reject them. The locked `nixpkgs` carries an earlier
-nftables, so no live check exercises them yet. The corpus check covers their
-statement shapes when it runs against a package set with 1.1.7, as the shared
-policy's unstable pin does. Add live integration cases once the locked
-`nixpkgs` carries 1.1.7.
+later; earlier versions reject them, so `ct-count-objects`,
+`ct-count-references`, and the `parse-check` entries for `ct count` objects and
+references carry `rejectedBefore = "1.1.7"`. The live checks exercise both on
+1.1.7, and the corpus check covers their statement shapes.
 
 A map statement with per-element statements (`stmt`, such as
 `update @cache { ip saddr counter : 42 }`) loads through JSON from nftables
@@ -198,7 +197,7 @@ rule`, which no text form loads as both versions' JSON does (see the
 [text coverage](text-coverage.md#fields-json-input-ignores)). The
 `add-rule-handle-ignored-on-json` case of `integration-nft-misbehaviour` asserts
 that 1.1.6 still ignores the handle on `add rule`, and that 1.1.7 still adds
-the rule after it.
+the rule after it. CI runs only 1.1.7 (ADR 0010).
 
 #### Resets before another command
 

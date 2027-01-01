@@ -130,9 +130,8 @@ let
     textKeywordAt."scanner.l" = "/^\t\"nh\"\t/d";
     textKeywordCounter."scanner.l" = "/\"packets\"\t/d";
     textKeywordSynproxy."scanner.l" = "/^\t\"wscale\"\t/d";
-    # nftables 1.1.7 adds keywords to these states, so one fewer keyword
-    # stays above the locked floor there; the state's name changes, which
-    # drops all of them.
+    # Changing the state's name drops all of its keywords, so the test
+    # fails even when a newer nftables adds keywords above the locked floor.
     textKeywordCt."scanner.l" = "s/SCANSTATE_CT\\b/SCANSTATE_DOCTORED/g";
     textKeywordLimit."scanner.l" = "s/SCANSTATE_LIMIT\\b/SCANSTATE_DOCTORED/g";
     textKeywordQuota."scanner.l" = "s/SCANSTATE_QUOTA\\b/SCANSTATE_DOCTORED/g";

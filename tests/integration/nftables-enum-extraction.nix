@@ -11,7 +11,7 @@
   `testEnumDrift_*` test compares one model list with its table
   (tests/helpers/token-drift.nix; the byte units and a limit's rate units
   both check data_unit) and fails on a token only one side has, but a
-  keyword list, which holds every tested release's keywords, fails only
+  keyword list, which holds every supported release's keywords, fails only
   on a keyword it lacks. A token the parser accepts but the model
   lacks goes in lib/schema/primitives.nix, for a meta, ct, or fib key in
   lib/schema/expression-keys.nix, for a payload field in

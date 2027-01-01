@@ -1,15 +1,16 @@
 # Accept what nft loads as written, and refuse what it loads otherwise
 
-The schema accepts every form that the `nft` parser of a tested package set (the lock or a policy Pin) accepts, plus every shape its Read-back emits. It rejects a form that `nft` accepts but loads as something other than it says, because a silent change to a firewall is worse than an error. Each such form is a Known difference, and a live test asserts that `nft` still misbehaves, so a fixed `nft` fails the test and the form can return.
+The schema accepts every form that the `nft` parser of a tested package set (the lock or a policy Pin) or of a supported older release accepts, plus every shape its Read-back emits. It rejects a form that `nft` accepts but loads as something other than it says, because a silent change to a firewall is worse than an error. Each such form is a Known difference, and a live test asserts that `nft` still misbehaves, so a fixed `nft` fails the test and the form can return.
 
 ## Considered options
 
 - Accept exactly what the parser accepts. nftables 1.1.6 loads a chain with `hook` but no `type` or `prio` as a regular chain, deletes the whole table for `delete ct expectation`, and writes a tunnel's `dport` into its `sport`; mirroring the parser would let validated values do the same.
-- Accept only what the locked `nft` accepts. It would drop the `ct count` object, which only the unstable Pin's nftables 1.1.7 has.
+- Accept only what the locked `nft` accepts. It would have dropped the `ct count` object, which at the time only the unstable Pin's nftables 1.1.7 had.
 
 ## Consequences
 
 - A form that only a newer tested `nft` accepts stays in the model, and live suites expect its rejection on the older `nft` instead of skipping it.
+- An `nft` release stays supported after the lock and both Pins move past it, until a change drops it on purpose: the model keeps refusing what that release misreads, and the fixtures keep their expectations for it. nftables 1.1.6 is supported this way. No CI run uses it since the lock moved to 1.1.7, so run the live suites with `nixpkgs` overridden by `6f06d204d8f2d8761d9da78778745974a3216381`, the last lock with 1.1.6, to check those expectations.
 - Read-back shapes are accepted in Read-back even where `nft` ignores them on input, such as element statements: `elemReadBackBody` takes them, `elemBody`, which input commands use, rejects them, and the text renderer refuses them (ADR 0001).
 - The schema rejects five forms that `nft` loads as something else, each a Known difference with an `nft-misbehaviour` fixture:
   - a Selector field `nft` ignores for its verb, such as `elem` on `delete set`, which deletes the whole set instead of the elements;

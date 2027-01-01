@@ -106,7 +106,7 @@ source and validates each statement against `nftlib.types.statement`.
 
 The normalizer fails on a record that doesn't hold one JSON array below its
 title, so a record can't drop out silently. The suite also requires at least
-1762 records, the count at the locked nixpkgs, which catches records lost before
+1769 records, the count at the locked nixpkgs, which catches records lost before
 parsing, such as a renamed corpus file.
 
 The check fails on any rejection that matches no Baselined divergence in
@@ -136,13 +136,13 @@ the protocols in `proto_lookup_byname`'s table and each protocol's templates in
 `src/proto.c`. The text lexer's keywords, `lib/text/keywords.nix`, check the
 rules of `src/scanner.l`: the keywords of every scanner state, and those of each
 state a name follows, such as the counter's. Each keyword list holds the
-keywords of every tested nftables release, so a keyword only one release has
-is no Drift there, while a keyword the package set's lexer has and the list
-lacks is: the text renderer would write it as a name nft can't parse. The
-model's extra tokens that the parser accepts outside the table, such as the
-`secpath` meta alias, are listed there with their reason,
-and so are the table's tokens the model leaves out because nft does not load
-them as written, such as `ip l4proto`.
+keywords of every supported nftables release (1.1.6 and 1.1.7), so a keyword
+only one release has is no Drift there, while a keyword the package set's lexer
+has and the list lacks is: the text renderer would write it as a name nft can't
+parse. The model's extra tokens that the parser accepts outside the table, such
+as the `secpath` meta alias, are listed there with their reason, and so are the
+table's tokens the model leaves out because nft does not load them as written,
+such as `ip l4proto`.
 
 The extractor reads a struct entry written positionally,
 `{ "ip", NFPROTO_IPV4 }`, as a designated initializer, `{ .name = "ip", … }`,

@@ -29,7 +29,7 @@ This flake renders a ruleset with one input chain as nftables text:
 
 ```nix
 {
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   inputs.nix-nftypes.url = "github:petohorvath/nix-nftypes/v0.2.0";
   inputs.nix-nftypes.inputs.nixpkgs.follows = "nixpkgs";
 
