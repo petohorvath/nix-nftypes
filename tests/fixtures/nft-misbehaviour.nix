@@ -12,7 +12,7 @@
   `$subject` for `inspect` to load after `ruleset`. A case for a form that
   an older nft rejects sets `rejectedBefore` (a version) and `rejection`,
   the output expected on that nft instead. A case that a newer nft no
-  longer misbehaves on, while an older tested one still does, sets
+  longer misbehaves on, while an older supported one still does, sets
   `fixedFrom` (a version) and `fixed`, the output expected from that nft
   on.
 */
@@ -579,7 +579,7 @@ in
       nft 1.1.6's JSON parser ignores a handle on `add rule`, so the rule
       lands at the end of the chain instead of after rule 3. nft 1.1.7, like
       text, places it after rule 3. The schema rejects the handle while a
-      tested nft ignores it, and text refuses it.
+      supported nft ignores it, and text refuses it.
     */
     {
       name = "add-rule-handle-ignored-on-json";

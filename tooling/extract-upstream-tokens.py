@@ -198,19 +198,19 @@ REGISTRY = {
         "file": "src/scanner.l",
         "shape": "scannerKeywords",
         "state": "SCANSTATE_CT",
-        "floor": 25,
+        "floor": 27,
     },
     "textKeywordLimit": {
         "file": "src/scanner.l",
         "shape": "scannerKeywords",
         "state": "SCANSTATE_LIMIT",
-        "floor": 9,
+        "floor": 11,
     },
     "textKeywordQuota": {
         "file": "src/scanner.l",
         "shape": "scannerKeywords",
         "state": "SCANSTATE_QUOTA",
-        "floor": 5,
+        "floor": 7,
     },
     "textKeywordSynproxy": {
         "file": "src/scanner.l",

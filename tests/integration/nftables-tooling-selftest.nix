@@ -81,7 +81,7 @@ lib.mapAttrs' (
   };
 
   # A model token that no table holds is Drift too, but in a list that
-  # holds every tested release's tokens.
+  # holds every supported release's tokens.
   testEnumDriftFindsTokenMissingFromSource = {
     expr = lib.mapAttrs (
       name: _: (editedModelDrift name (tokens: tokens ++ [ "wug" ])).missingFromSource

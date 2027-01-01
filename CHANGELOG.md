@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Lock `nixpkgs` to `nixos-26.11`, whose nftables is 1.1.7, instead of `nixos-26.05` with 1.1.6. This changes the `lib` and the `nftables-source` package that a flake gets unless its `nixpkgs` is followed. The schema and the text renderers still support 1.1.6, which CI no longer tests.
 - Isolate `nix-unit` and `treefmt-nix` in `dev/_inputs/flake.nix` through `partitions.dev.extraInputsFlake` so consumers no longer lock or fetch development inputs.
 - `types.expressionBodies.elemReadBackBody` takes only the inline form of an element's statement, as nft lists it. It also took a Reference, such as `counter = "name"`, which nft never lists for an element.
 - The text renderers refuse an unsafe name in a bare `"@name"` expression with the Refusal that `setStmt`, `mapStmt`, and `flow` references raise, instead of the one for scalar strings. They refuse an unsafe string in an `add element` command, whose set type they can't see, with the Refusal for a string that text would misread.

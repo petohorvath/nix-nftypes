@@ -52,7 +52,7 @@ let
   };
 
   /*
-    Model lists that hold every tested release's tokens, so a token one
+    Model lists that hold every supported release's tokens, so a token one
     release lacks is no Drift: the text renderer refuses a name that is a
     keyword in any of them. A token the source holds and the model lacks
     still is.

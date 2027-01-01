@@ -33,10 +33,10 @@ let
   /*
     The normalizer fails on a record it can't parse; the floor also
     catches records lost before parsing, such as a renamed corpus file.
-    It is the record count of the locked nixpkgs' nftables 1.1.6, so a
+    It is the record count of the locked nixpkgs' nftables 1.1.7, so a
     single dropped record fails there.
   */
-  minCorpusRecords = 1762;
+  minCorpusRecords = 1769;
 in
 {
   testCorpusMeetsRecordFloor = {

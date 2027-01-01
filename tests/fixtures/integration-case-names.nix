@@ -14,6 +14,7 @@
   "conntrack-statements"
   "create-supported-kinds"
   "ct-count-objects"
+  "ct-count-references"
   "ct-expectation-timeout"
   "ct-family-address-keys"
   "declared-types-misread-value"

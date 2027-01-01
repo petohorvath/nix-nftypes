@@ -57,9 +57,9 @@ a universal 1:1 guarantee for every schema value.
 asserts each one still holds, so a stale exception fails:
 
 - **Refusals.** None: every Integration case renders in every text form.
-- **Per-version expectations.** `ct-count-objects` uses the `ct count` object
-  from nftables 1.1.7, so the suite expects every form to be rejected on an
-  older `nft`.
+- **Per-version expectations.** `ct-count-objects` and
+  `ct-count-references` use the `ct count` object from nftables 1.1.7, so
+  the suite expects every form to be rejected on an older `nft`.
 - **Known differences.**
   - `typeof-verdict-map`, every text form: nft's JSON parser declares a map
     with a typeof key and a `verdict` value with `type`, so its JSON listing
@@ -185,7 +185,7 @@ or directory` when the chain has no rule 7. So the text renderer leaves the
 handle off a listed rule, and a Read-back with rules loads as text what it
 loads as JSON.
 
-On `add rule`, text can't load what JSON loads on every tested nft: nftables
+On `add rule`, text can't load what JSON loads on every supported nft: nftables
 1.1.6's JSON parser ignores the handle and appends the rule, while 1.1.7's,
 like text, adds the rule after the rule with that handle. The text renderer
 refuses the handle and names the field (`add rule handle`). The schema rejects

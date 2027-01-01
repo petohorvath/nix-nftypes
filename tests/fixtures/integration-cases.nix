@@ -1309,6 +1309,45 @@ rec {
       ];
     }
 
+    {
+      name = "ct-count-references";
+      rejectedBefore = "1.1.7";
+      children = [
+        (dsl.table "inet" "t" {
+          ctCounts = {
+            above = {
+              val = 5;
+              inv = true;
+            };
+            below.val = 3;
+          };
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+            rules = [
+              [ (dsl.ctCount.ref "above") ]
+              [ (dsl.ctCount.ref "@below") ]
+              [
+                (dsl.ctCount.ref (
+                  dsl.expr.map tcp.dport [
+                    [
+                      22
+                      "above"
+                    ]
+                    [
+                      80
+                      "below"
+                    ]
+                  ]
+                ))
+              ]
+            ];
+          };
+        })
+      ];
+    }
+
     # -- object spellings -------------------------------------------------
     # Every object line text writes: counter counts (text needs both),
     # synproxy values and flags, set and map policy/size/timeout/auto-merge,

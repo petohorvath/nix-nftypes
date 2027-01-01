@@ -4,7 +4,7 @@
   named `counter` fails to parse in `add set ip t counter`, quoted or not.
   `global` holds the keywords of every scanner state; each other list the
   keywords of the state a name follows, such as `counter` after the
-  `counter` keyword. Each list is the union of the tested nftables
+  `counter` keyword. Each list is the union of the supported nftables
   releases' keywords, 1.1.6 and 1.1.7, so a keyword one release adds is
   refused on both. integration-nftables-enum-extraction fails when the
   package set's lexer holds a keyword a list lacks.
