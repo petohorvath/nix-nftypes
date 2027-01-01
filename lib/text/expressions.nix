@@ -30,11 +30,16 @@ let
   inherit (context) resetPrec withPrec;
   inherit (primitives) safeToken;
   inherit (import ../range-string.nix { }) isRangeString;
-  inherit (import ../schema/expression-keys.nix { inherit lib; }) keysByTag quoteOf;
+  inherit (import ../schema/expression-keys.nix { inherit lib; })
+    constantWords
+    keysByTag
+    quoteOf
+    quoteOfDatatype
+    ;
 
   # C-style precedence of the binary operators. Higher = tighter binding.
   # `nft -f` accepts redundant parens, so adding more is always safe; we
-  # only add them where required (see `renderBinop`).
+  # only add them where required (see `renderOperationOf`).
   binopPrec = {
     "|" = 1;
     "^" = 2;
@@ -82,24 +87,60 @@ let
 
   # ---- quoted values ----------------------------------------------------
 
+  isConstantWord = v: builtins.elem v constantWords;
+
+  # A quoter that leaves the constant words bare, where nft's text reads
+  # them as the numbers that JSON loads.
+  exceptConstantWords =
+    quoter: field: s:
+    if isConstantWord s then s else quoter field s;
+
+  # Each `quote` of lib/schema/expression-keys.nix as a quoter: a function
+  # of a Refusal field and the string.
   quoters = {
     ifname = primitives.quoteIfname;
     string = primitives.quoteString;
+    symbol = exceptConstantWords primitives.quoteString;
   };
 
-  # How the string values of expression `e` are quoted: a function of a
-  # Refusal field and the string, or null for values written bare.
+  quoterOf = quote: if quote == null then null else quoters.${quote};
+
+  # The operands of a binary operation, or none for any other value.
+  operandsOf =
+    v:
+    let
+      tags = if builtins.isAttrs v then builtins.attrNames v else [ ];
+      tag = builtins.head tags;
+    in
+    if builtins.length tags == 1 && binopPrec ? ${tag} && builtins.isList v.${tag} then
+      v.${tag}
+    else
+      [ ];
+
+  /*
+    How the string values of expression `e` are quoted: a quoter, or null
+    for values written bare. nft gives an operation's literals the type of
+    its key, so an operation takes the quoter of the first operand that has
+    one. JSON loads a constant word there as a number, for a key with a
+    string value too.
+  */
   quoterOfExpression =
     e:
     let
-      quote = quoteOf e;
+      operandQuoters = builtins.filter (quoter: quoter != null) (map quoterOfExpression (operandsOf e));
     in
-    if quote == null then null else quoters.${quote};
+    if operandQuoters != [ ] then
+      exceptConstantWords (builtins.head operandQuoters)
+    else
+      quoterOf (quoteOf e);
 
   isConcat =
     v: builtins.isAttrs v && builtins.attrNames v == [ "concat" ] && builtins.isList v.concat;
 
   isRange = v: builtins.isAttrs v && builtins.attrNames v == [ "range" ] && builtins.isList v.range;
+
+  isPrefix =
+    v: builtins.isAttrs v && builtins.attrNames v == [ "prefix" ] && builtins.isAttrs v.prefix;
 
   /*
     A slot is a position that holds values of a known key: `field` names
@@ -127,7 +168,7 @@ let
   slotOfDatatype =
     field: dt:
     let
-      quoterOfType = t: if t == "ifname" then primitives.quoteIfname else null;
+      quoterOfType = t: quoterOf (quoteOfDatatype t);
     in
     if builtins.isString dt then
       slotOf field [ (quoterOfType dt) ]
@@ -138,26 +179,42 @@ let
     else
       plainSlot;
 
-  # JSON reads a leading `@` as a set reference and the string `*` as the
-  # catch-all element; both keep their bare spelling, which means the same
-  # in text. A range's ends are quoted apart: `"010"-"020"`.
+  /*
+    A value whose strings `quote` quotes, in a prefix, a range, and an
+    operation too: `"010"/8`, `"010"-"020"`, `"010" | "020"`. JSON reads a
+    leading `@` as a set reference and the string `*` as the catch-all
+    element; both keep their bare spelling, which means the same in text.
+  */
   renderQuotedComponent =
     quote: field: ctx: v:
+    let
+      renderPart = partCtx: renderQuotedComponent quote field partCtx;
+    in
     if builtins.isString v && !(lib.hasPrefix "@" v) && v != "*" then
       quote field v
     else if isRange v then
-      renderRangeOf (renderQuotedComponent quote field (resetPrec ctx)) v.range
+      renderRangeOf (renderPart (resetPrec ctx)) v.range
+    else if isPrefix v then
+      renderPrefixOf (renderPart (resetPrec ctx)) v.prefix
+    else if operandsOf v != [ ] then
+      renderOperationOf (renderQuotedComponent (exceptConstantWords quote) field) (builtins.head (
+        builtins.attrNames v
+      )) ctx (operandsOf v)
     else
       renderExpression ctx v;
 
   # The literal strings of a value: itself, or the parts of a
-  # concatenation or range.
+  # concatenation, range, prefix, or operation.
   literalStrings =
     v:
     if isConcat v then
       lib.concatMap literalStrings v.concat
     else if isRange v then
       lib.concatMap literalStrings v.range
+    else if isPrefix v then
+      literalStrings (v.prefix.addr or null)
+    else if operandsOf v != [ ] then
+      lib.concatMap literalStrings (operandsOf v)
     else
       lib.optional (builtins.isString v) v;
 
@@ -274,19 +331,25 @@ let
       renderRightOf "map lookup key" key (resetPrec ctx) data
     }";
 
-  # CIDR prefix: <addr>/<len>. nft's lexer reads a `/` after a name as part
-  # of the name, and a string with a single `:` is no address: `1:2/8`
-  # loads as `0.0.0.1` and more.
-  renderPrefix =
-    ctx:
+  # CIDR prefix: <addr>/<len>, the address rendered by `renderAddr`. nft's
+  # lexer reads a `/` after a name as part of the name, and a bare string
+  # with a single `:` is no address: `1:2/8` loads as `0.0.0.1` and more.
+  renderPrefixOf =
+    renderAddr:
     { addr, len }:
     let
-      rendered = renderExpression (resetPrec ctx) addr;
+      rendered = renderAddr addr;
+      isQuoted = lib.hasSuffix "\"" rendered;
     in
-    if primitives.endsInName rendered || primitives.hasSingleColon (primitives.lastWord rendered) then
+    if
+      !isQuoted
+      && (primitives.endsInName rendered || primitives.hasSingleColon (primitives.lastWord rendered))
+    then
       primitives.refuseNoTextSpelling "prefix addr" "`${rendered}` is no address, and nft's lexer would not end it before the `/`."
     else
       "${rendered}/${safeToken "prefix len" len}";
+
+  renderPrefix = ctx: renderPrefixOf (renderExpression (resetPrec ctx));
 
   # Range: <lo>-<hi>, each end rendered by `renderEnd`. Schema enforces
   # exactly two elements.
@@ -583,15 +646,25 @@ let
     parens only below this precedence; every later one also at it, or
     `mark << (1 << 2)` would load as `mark << 1 << 2`, which is `mark << 3`.
   */
+  renderOperationOf =
+    renderOperand: op: ctx: xs:
+    let
+      myPrec = binopPrec.${op};
+      renderAt = index: renderOperand (withPrec (if index == 0 then myPrec else myPrec + 1) ctx);
+      rendered = lib.concatStringsSep " ${op} " (lib.imap0 renderAt xs);
+    in
+    if myPrec < ctx.parentPrec then "(${rendered})" else rendered;
+
+  # An operation at a position that gives its literals no type: one of its
+  # own operands does, if any.
   renderBinop =
     op: ctx: xs:
     let
-      myPrec = binopPrec.${op};
+      quoter = quoterOfExpression { ${op} = xs; };
       renderOperand =
-        index: x: renderExpression (withPrec (if index == 0 then myPrec else myPrec + 1) ctx) x;
-      rendered = lib.concatStringsSep " ${op} " (lib.imap0 renderOperand xs);
+        if quoter == null then renderExpression else renderQuotedComponent quoter "expression";
     in
-    if myPrec < ctx.parentPrec then "(${rendered})" else rendered;
+    renderOperationOf renderOperand op ctx xs;
 
   # ---- dispatch table --------------------------------------------------
 
@@ -689,6 +762,8 @@ in
 {
   inherit
     binopPrec
+    isConstantWord
+    literalStrings
     renderElem
     renderElementCommandValue
     renderExpression

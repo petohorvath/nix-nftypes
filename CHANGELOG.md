@@ -12,8 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `types.expressionBodies.elemReadBackBody` takes only the inline form of an element's statement, as nft lists it. It also took a Reference, such as `counter = "name"`, which nft never lists for an element.
 - The text renderers refuse an unsafe name in a bare `"@name"` expression with the Refusal that `setStmt`, `mapStmt`, and `flow` references raise, instead of the one for scalar strings. They refuse an unsafe string in an `add element` command, whose set type they can't see, with the Refusal for a string that text would misread.
 - Text quotes every string compared with or keyed by `meta iif`, `oif`, `sdif`, `skuid`, `priority`, `time`, `hour`, `ibrhwaddr`, `iifkind`, `oifkind`, `ct expiration`, `ct helper`, or a FIB `oif` result, as in `meta skuid "root"`, and both ends of a range on any quoted key. It wrote them bare, and nft loads a value such as `root` the same either way. A FIB `oif` compared with `"exists"` or `"missing"` now fails to load through text, as it does through JSON; the `check` result takes `true` and `false`.
+- Text quotes the strings of `ether saddr`, `ether daddr`, `arp saddr ether`, and `arp daddr ether`, as in `ether saddr "aa:bb:cc:dd:ee:ff"`, and the elements of a set or map declared as `uid`, `iface_index`, `ether_addr`, or `time`. It wrote them bare, and nft loads an ordinary value the same either way.
 
 ### Fixed
+
+- Text loads the value JSON loads for a string such as `"010"` in the positions that still wrote it bare: a hardware address, an element of a set or map declared as `uid`, `iface_index`, `ether_addr`, or `time`, the address of a prefix, and the operands of a binary operation with the value it is compared with. `eq fields.ether.saddr "010"` loaded as an address ending in `08` instead of `10`, and `"010"` in a set of `uid` as 8 instead of 10 ([#141](https://github.com/petohorvath/nix-nftypes/issues/141)).
+- Text no longer loads `eq fields.meta.priority "tcp"` as `meta priority none`. nft rejects it, as it rejects the JSON.
+- The text renderers refuse what nft's text can't load: a set or map declared as `day` or `hour`, and a protocol name such as `"tcp"`, or `"redirect"`, in a value to set, as in `mangle fields.meta.mark "tcp"`. nft failed on the text with a syntax error.
+- The text renderers refuse a string that text would misread in a prefix or a binary operation in an `add element` command, as they refuse it elsewhere in one.
 
 - `types.ruleset` validates the Read-back of a set or map whose elements carry a `ct count`, which nft lists as a key beside the element's `val`. It rejected the key as unknown.
 - Text refuses an element's `ct count`, naming the field (`element ct count`), as it refuses every other element statement. It failed with Nix's unexpected-argument error.

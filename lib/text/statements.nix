@@ -24,6 +24,8 @@ let
   # Verdicts/jump/goto live in expressions.nix (they're valid in both
   # statement and expression position), so statements reuse them.
   inherit (expressions)
+    isConstantWord
+    literalStrings
     renderExpression
     renderGoto
     renderJump
@@ -208,11 +210,19 @@ let
       lib.concatStringsSep " " parts;
 
   # mangle: `<key> set <value>`. The schema allows any expression for both
-  # sides; payload/meta/ct mangling all flow through this shape.
+  # sides; payload/meta/ct mangling all flow through this shape. A constant
+  # word, such as `tcp`, is a keyword that nft's text takes on the right of a
+  # match and in a set, but not in a value to set.
   renderMangle =
     ctx:
     { key, value }:
-    "${renderStatementHead "mangle key" ctx key} set ${renderInnerExpression ctx value}";
+    let
+      constantWord = lib.findFirst isConstantWord null (literalStrings value);
+    in
+    if constantWord != null then
+      primitives.refuseNoTextSpelling "mangle value" "nft's text fails to parse the keyword `${constantWord}` in a value to set, where nft's JSON parser reads it as a number. Give the number as an integer."
+    else
+      "${renderStatementHead "mangle key" ctx key} set ${renderInnerExpression ctx value}";
 
   # quota: str → named ref;
   # attrset → `quota [over] <val> <unit> [used <u> <unit>]`.

@@ -632,6 +632,28 @@ let
       expr = toText (rawElementCommand [ 8 ]);
       expected = "add element inet t s { 8 }\n";
     };
+    testElementCommandRefusesPrefixAddress = {
+      expr = toText (rawElementCommand [
+        {
+          prefix = {
+            addr = "010";
+            len = 8;
+          };
+        }
+      ]);
+      expectedError.msg = refusals.unidentified "element";
+    };
+    testElementCommandRefusesOperand = {
+      expr = toText (rawElementCommand [
+        {
+          "|" = [
+            1
+            "010"
+          ];
+        }
+      ]);
+      expectedError.msg = refusals.unidentified "element";
+    };
     testElementCommandRefusesConcatPart = {
       expr = toText (rawElementCommand [
         {

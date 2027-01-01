@@ -10,18 +10,25 @@
     fails any other with one ("Direction not supported by CT key"), and
     `nft -c -j` (1.1.7) fails a required one without ("Invalid argument");
   - `quote`: how text writes a string the key is compared with or keyed
-    by, `"ifname"` for an interface name and `"string"` for any other
-    quoted string. Without it, the string renders bare.
+    by. Without it, the string renders bare. It is one of:
+    - `"ifname"`: quoted, as an interface name;
+    - `"string"`: quoted, as the value of a key with any other string;
+    - `"symbol"`: quoted, unless it is one of the `constantWords`, for a
+      key whose value nft parses from the symbol itself.
 
   Text quotes a string when nft's lexer would read it as something else
   than JSON's symbol. That covers every key with a string value, and each
-  key whose value nft parses from the symbol itself, in its own syntax:
-  `010` is 10 to `iif`, `skuid`, or `hour`, but the lexer reads a bare
-  `010` as the octal 8, as nft reads it for every key without a `quote`.
-  The `expression-keys-misread-value` Integration case compares every key
-  that takes `010` with it, through JSON and text, so it fails when such a
-  key lacks its `quote`. Only `priority` reads `010` alike both ways and
-  still needs one, as in `1e5`, which `expression-key-values` loads.
+  key whose value nft parses from the symbol in its own syntax: `010` is
+  10 to `iif`, `skuid`, or `hour`, but the lexer reads a bare `010` as the
+  octal 8, as nft reads it for every key without a `quote`. The
+  `expression-keys-misread-value` and `operations-misread-value`
+  Integration cases load `010` for every key that takes it, through JSON
+  and text, so they fail when such a key lacks its `quote`. Only
+  `priority` reads `010` alike both ways and still needs one, as in `1e5`,
+  which `expression-key-values` loads.
+
+  Payload fields and datatypes have a `quote` for the same reason
+  (`payloadQuotes` and `datatypeQuotes`).
 */
 { lib }:
 
@@ -36,12 +43,12 @@ let
       { key = "l4proto"; }
       {
         key = "priority";
-        quote = "string";
+        quote = "symbol";
       }
       { key = "mark"; }
       {
         key = "iif";
-        quote = "string";
+        quote = "symbol";
       }
       {
         key = "iifname";
@@ -50,7 +57,7 @@ let
       { key = "iiftype"; }
       {
         key = "oif";
-        quote = "string";
+        quote = "symbol";
       }
       {
         key = "oifname";
@@ -59,7 +66,7 @@ let
       { key = "oiftype"; }
       {
         key = "skuid";
-        quote = "string";
+        quote = "symbol";
       }
       { key = "skgid"; }
       { key = "nftrace"; }
@@ -93,17 +100,17 @@ let
       { key = "ibrvproto"; }
       {
         key = "time";
-        quote = "string";
+        quote = "symbol";
       }
       { key = "day"; }
       {
         key = "hour";
-        quote = "string";
+        quote = "symbol";
       }
       { key = "secmark"; }
       {
         key = "sdif";
-        quote = "string";
+        quote = "symbol";
       }
       {
         key = "sdifname";
@@ -112,7 +119,7 @@ let
       { key = "broute"; }
       {
         key = "ibrhwaddr";
-        quote = "string";
+        quote = "symbol";
       }
       {
         key = "ibriport";
@@ -136,7 +143,7 @@ let
       { key = "mark"; }
       {
         key = "expiration";
-        quote = "string";
+        quote = "symbol";
       }
       {
         key = "helper";
@@ -210,7 +217,7 @@ let
     fib = [
       {
         key = "oif";
-        quote = "string";
+        quote = "symbol";
       }
       {
         key = "oifname";
@@ -233,6 +240,30 @@ let
         quote = "string";
       }
     ];
+  };
+
+  # The payload fields with a `quote`, by protocol: the hardware addresses,
+  # which nft parses in base 16, so `010` ends in `10`.
+  payloadQuotes = {
+    ether = {
+      daddr = "symbol";
+      saddr = "symbol";
+    };
+    arp = {
+      "daddr ether" = "symbol";
+      "saddr ether" = "symbol";
+    };
+  };
+
+  # The datatypes with a `quote`, as a set or map names them. The
+  # `declared-types-misread-value` Integration case loads `010` for every
+  # datatype that takes it.
+  datatypeQuotes = {
+    ether_addr = "symbol";
+    iface_index = "symbol";
+    ifname = "ifname";
+    time = "symbol";
+    uid = "symbol";
   };
 
   # The keys of `tag` whose entry satisfies `predicate`, in nft's order.
@@ -264,20 +295,46 @@ in
   ctDirKeys = keysWhere (entry: entry ? direction) "ct";
   ctKeysNeedingDir = keysWhere (entry: (entry.direction or null) == "required") "ct";
 
-  /*
-    How text quotes a string that `expression` is compared with or keyed
-    by: `"ifname"`, `"string"`, or null when it renders bare or the
-    expression has no key here. Takes any value, as a Raw attrset reaches
-    the renderer unvalidated.
-  */
+  # The strings nft's JSON parser reads as numbers wherever an expression
+  # goes (constant_tbl in json_parse_constant), as its text does when they
+  # are bare: the protocols it has a keyword for, and an icmp type.
+  constantWords = [
+    "tcp"
+    "udp"
+    "udplite"
+    "esp"
+    "ah"
+    "icmp"
+    "icmpv6"
+    "comp"
+    "dccp"
+    "sctp"
+    "redirect"
+  ];
+
+  # The `quote` of a datatype's strings, or null. Takes any value, as
+  # `quoteOf` does.
+  quoteOfDatatype =
+    datatype: if builtins.isString datatype then datatypeQuotes.${datatype} or null else null;
+
+  # The `quote` of a string that `expression` is compared with or keyed by,
+  # or null when it renders bare or the expression has no key here. Takes
+  # any value, as a Raw attrset reaches the renderer unvalidated.
   quoteOf =
     expression:
     let
       tags = if builtins.isAttrs expression then builtins.attrNames expression else [ ];
       tag = builtins.head tags;
-      key = expression.${tag}.${if tag == "fib" then "result" else "key"} or null;
+      body = expression.${tag};
+      key = body.${if tag == "fib" then "result" else "key"} or null;
+      protocol = body.protocol or null;
+      field = body.field or null;
     in
-    if builtins.length tags == 1 && builtins.isString key then
+    if builtins.length tags != 1 then
+      null
+    else if tag == "payload" && builtins.isString protocol && builtins.isString field then
+      payloadQuotes.${protocol}.${field} or null
+    else if builtins.isString key then
       quotesByTag.${tag}.${key} or null
     else
       null;

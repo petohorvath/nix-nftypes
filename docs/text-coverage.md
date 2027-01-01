@@ -100,9 +100,10 @@ nftables 1.1.6 and 1.1.7 decide them:
 | a counter, quota, or ct helper name                                                                    | the first row's, and the keywords of the object's scanner state, such as a counter's `packets` |
 | a limit, synproxy, ct timeout, ct expectation, or ct count name                                        | every scanner state's keyword, `last` included, and those of the object's scanner state        |
 
-The three `*-fails-in-text` cases of `integration-nft-misbehaviour` assert that
-nft still rejects a keyword as a map name, as a counter name, and after `@`, so
-a fixed nft fails them and the refusal can be lifted.
+The `*-fails-in-text` cases of `integration-nft-misbehaviour` assert that nft
+still rejects a keyword as a map name, as a counter name, after `@`, as a
+datatype, and as a mark to set, so a fixed nft fails them and the refusal can be
+lifted.
 
 The name in a `@name` reference must also be one that nft's lexer reads as one
 name: a letter, `_`, or `.`, then letters, digits, `/`, `-`, `_`, and `.`. The
@@ -115,7 +116,13 @@ quoted, which nft parses whatever the name. The text grammar also reserves
 `offload` in the flowtable-name and flowtable-reference positions, so a
 flowtable named `offload` loads only through JSON.
 
-The same applies to map datatypes. The text renderer accepts identifier-shaped
+The same applies to the datatypes `day` and `hour`, which nft's text reads as
+keywords in a `type` clause and fails to parse, while JSON loads them. The text
+renderer refuses a set or map declared with one and names the field, such as
+`set type`. Declare the type from an expression instead, as in
+`type.typeof = dsl.fields.meta.hour`.
+
+Map datatypes have a further limit. The text renderer accepts identifier-shaped
 datatypes only, so it rejects a map whose `map` value is an object kind with a
 space, such as `"ct count"` or `"ct timeout"`. Define such a map with JSON. A
 statement that looks it up (`ct count name meta mark map @m`) and inline map
@@ -316,30 +323,49 @@ Text also quotes the strings of every other key whose value nft's lexer would
 misread, in a match, vmap, or map lookup on the key, and in the elements of a
 set or map whose typeof key is one:
 
-| Keys                                                                               | Bare text                                                                     |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `meta iifkind`, `meta oifkind`, `ct helper`                                        | loads `010` as `"8"`, and can't parse the kind `bridge`                       |
-| `meta iif`, `oif`, `sdif`, `skuid`, `time`, and `hour`, `ct expiration`, fib `oif` | loads `010` as 8, where JSON loads 10, and can't parse the time `2024-06-01`  |
-| `meta ibrhwaddr`                                                                   | loads `010` as an address ending in `08`, where JSON loads one ending in `10` |
-| `meta priority`                                                                    | can't parse `1e5`, which JSON loads                                           |
-| `osf name`, `osf version`                                                          | can't parse `Linux:3.0`                                                       |
+| Keys                                                                                 | Bare text                                                                     |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `meta iifkind`, `meta oifkind`, `ct helper`                                          | loads `010` as `"8"`, and can't parse the kind `bridge`                       |
+| `meta iif`, `oif`, `sdif`, `skuid`, `time`, and `hour`, `ct expiration`, fib `oif`   | loads `010` as 8, where JSON loads 10, and can't parse the time `2024-06-01`  |
+| `meta ibrhwaddr`, `ether saddr`, `ether daddr`, `arp saddr ether`, `arp daddr ether` | loads `010` as an address ending in `08`, where JSON loads one ending in `10` |
+| `meta priority`                                                                      | can't parse `1e5`, which JSON loads                                           |
+| `osf name`, `osf version`                                                            | can't parse `Linux:3.0`                                                       |
+
+It does the same for the elements of a set, and the keys and values of a map,
+declared with the type `ifname`, `uid`, `iface_index`, `ether_addr`, or `time`.
 
 These need only the quoted-string rules, so a link kind can hold a `:` and a
-helper name a space. Both ends of a range are quoted, as in
-`meta hour "10:00"-"12:00"`, for an interface name too. Every other key's string
-renders bare, as in `ct state established`: nft reads `010` as 8 for it from
-JSON too.
+helper name a space. Text quotes the strings inside a value too, for an
+interface name as well:
 
-Text still writes some strings bare that it would have to quote, so `010` reads
-as 8 there, where JSON reads 10:
+- both ends of a range, as in `meta hour "10:00"-"12:00"`;
+- the address of a prefix, as in `meta iifname "010"/8`;
+- the operands of a binary operation, on either side of a match, and the value
+  the operation is compared with, as in `meta skuid & "010" == "020"`.
 
-- a string inside a prefix or a binary operation on one of these keys;
-- an element of a set or map declared with a type name other than `ifname`,
-  such as `uid`, `iface_index`, or `ether_addr`; a typeof key is quoted;
-- a payload address, such as `ether saddr`.
+Every other key's or type's string renders bare, as in `ct state established`:
+nft reads `010` as 8 for it from JSON too.
 
-nft's JSON parser rejects a protocol name such as `tcp` as an interface name,
-a link kind, or a helper, because it reads the name as a number; text loads it.
+nft's JSON parser reads the protocol names `tcp`, `udp`, `udplite`, `esp`, `ah`,
+`icmp`, `icmpv6`, `comp`, `dccp`, and `sctp`, and the word `redirect`, as
+numbers, and so does its text when they are bare. Text handles them by
+position:
+
+- On a key or type whose value is no string, and in an operation, text writes
+  the word bare, so `ether saddr & tcp` loads 6 as JSON does, and nft rejects
+  `meta priority tcp` as it rejects the JSON. Quoted, `meta priority "tcp"`
+  loaded as `none`.
+- As an interface name, a link kind, a `ct helper`, or an `osf` value, text
+  quotes it and loads the string as written. JSON rejects it, or loads the
+  number in an anonymous set.
+- In a value to set, as in `meta mark set tcp`, nft's text fails to parse the
+  word, where JSON loads the number, so the renderer refuses it and names the
+  field (`mangle value`). Give the number as an integer.
+
+A literal element of a `set` or `map` statement, as in `add @s { 010 }`, still
+renders bare, because the statement doesn't carry its set's type: a string such
+as `010` loads as 8 into a set of type `uid`, where JSON loads 10. Give a number
+as an integer.
 
 An interface name needs only the quoted-string rules and the kernel's own name
 rules: 1 to 15 bytes, not `.` or `..`, and no `/`, `:`, or whitespace. The
@@ -349,8 +375,9 @@ references and the catch-all element `*` keep their bare spelling, as in JSON.
 
 Where the renderer can't tell a value's type, as in an `add element` command,
 which doesn't carry its set's type, the value keeps the bare-token check, and
-a string must be one that nft's lexer reads as that string: a name, an IPv4,
-IPv6, or MAC address, a `@name` reference, or `*`. The renderer refuses any
+a string, also one in a range, prefix, or operation, must be one that nft's
+lexer reads as that string: a name, an IPv4, IPv6, or MAC address, a `@name`
+reference, or `*`. The renderer refuses any
 other string, because bare, `010` loads as `8`, `0x10` as `16`, `a|b` as `c`,
 and `$lan` takes a host `define`. Give a number as an integer, or declare the
 elements with the set, whose type lets the renderer quote them. Time strings

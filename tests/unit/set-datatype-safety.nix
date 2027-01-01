@@ -176,6 +176,31 @@ let
     };
   };
 
+  # Datatype names that nft's text reads as keywords in a type clause.
+  keywordTests =
+    lib.concatMapAttrs
+      (
+        surface: build:
+        lib.genAttrs' [ "day" "hour" ] (
+          name:
+          lib.nameValuePair "testRendererRefuses_${surface}_${name}" {
+            expr = nftlib.toText (build name);
+            expectedError.msg = helpers.refusals.noTextSpelling fieldOf.${surface};
+          }
+        )
+      )
+      (
+        surfaces
+        // {
+          setType =
+            name:
+            rulesetWithConcatKey [
+              "ipv4_addr"
+              name
+            ];
+        }
+      );
+
   prettyTests = {
     testPrettyRejectsInjection = {
       expr = toTextPretty (rulesetWithSetType badInputs.newline);
@@ -192,4 +217,5 @@ rejectionTests
 // rawListTests
 // acceptanceTests
 // concatAcceptanceTests
+// keywordTests
 // prettyTests
