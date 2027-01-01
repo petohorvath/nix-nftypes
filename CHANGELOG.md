@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `dsl.ruleset` merges Table trees of the same family and name that have no command between them, so a tree that only adds rules to a base chain can come before the tree that declares the chain. Chains and named objects merge field by field, rules concatenate in list order, and set and map `elements` and chain and flowtable `dev` union ([#125](https://github.com/petohorvath/nix-nftypes/issues/125)).
+- `toNixosTable` turns a Table tree into the `{ family; name; content; }` that NixOS's `networking.nftables.tables.<name>` takes. NixOS gets the family that the tree's priorities were resolved for, and the name is checked as `toText` checks it ([#126](https://github.com/petohorvath/nix-nftypes/issues/126)).
 
 ### Changed
 

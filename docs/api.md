@@ -922,6 +922,29 @@ declarations renders as `""`.
 JSON is the Compatibility target: when JSON and text grammar capabilities
 differ, JSON wins. See [`text-coverage.md`](text-coverage.md).
 
+### `toNixosTable tableTree`
+
+Returns `{ family; name; content; }` for one Table tree from `dsl.table`, to
+define a table of the NixOS nftables module:
+
+```nix
+networking.nftables.tables.filter = nftlib.toNixosTable (dsl.table "inet" "filter" { … });
+```
+
+`content` is what `toTextBlockPretty` renders. `family` and `name` are the
+tree's. A chain's Symbolic priority resolves for the tree's family, so the
+table must load in that family: `prio = "dstnat"` in a bridge tree renders
+`priority -300`, where an inet table needs -100. The table loads under the
+tree's name, whatever the attribute name under `tables` is.
+
+NixOS writes the name bare in `table <family> <name> { … }`, outside the
+block form, so `name` gets the check that `toText` makes. A keyword, such as
+`counter`, or a string that can't be quoted safely raises a Refusal. Any other
+name that nft can't read as an identifier is returned in double quotes, which
+nft rejects.
+
+Passing anything but a Table tree is an error, whichever attribute is read.
+
 ## Cleaning
 
 Cleaning, which each renderer applies to its input, recursively removes:

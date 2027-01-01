@@ -85,39 +85,39 @@ The [`examples`](examples) directory holds longer rulesets, each a function that
 
 ## Choose a renderer
 
-| Renderer            | Output                              | Consumer                                       |
-| ------------------- | ----------------------------------- | ---------------------------------------------- |
-| `toJson`            | compact libnftables JSON            | `nft -j -f`                                    |
-| `toText`            | compact imperative nftables text    | `nft -f`                                       |
-| `toTextPretty`      | multi-line imperative nftables text | `nft -f`                                       |
-| `toTextBlock`       | compact block form of one table     | a host that supplies the `table { … }` wrapper |
-| `toTextBlockPretty` | multi-line block form of one table  | a host that supplies the `table { … }` wrapper |
+| Renderer            | Output                                    | Consumer                                       |
+| ------------------- | ----------------------------------------- | ---------------------------------------------- |
+| `toJson`            | compact libnftables JSON                  | `nft -j -f`                                    |
+| `toText`            | compact imperative nftables text          | `nft -f`                                       |
+| `toTextPretty`      | multi-line imperative nftables text       | `nft -f`                                       |
+| `toTextBlock`       | compact block form of one table           | a host that supplies the `table { … }` wrapper |
+| `toTextBlockPretty` | multi-line block form of one table        | a host that supplies the `table { … }` wrapper |
+| `toNixosTable`      | `{ family; name; content; }` of one table | NixOS, as `networking.nftables.tables.<name>`  |
 
 [`docs/api.md`](docs/api.md) documents every renderer, the schema types, the DSL, and the compatibility helpers. [`GLOSSARY.md`](GLOSSARY.md) defines the project's terms.
 
 ## Embed a table in NixOS
 
-`toTextBlockPretty` renders one `dsl.table` as block form: the table's contents, including its `flags` and `comment`, without the `table { … }` wrapper, with each rule inside its chain. The NixOS nftables module takes this form in `networking.nftables.tables.<name>.content` and supplies the wrapper:
+`toNixosTable` turns one `dsl.table` into a definition of `networking.nftables.tables.<name>`. NixOS takes the table's family and name from it, so they can't differ from the ones the table was built for:
 
 ```nix
 networking.nftables = {
   enable = true;
-  tables.filter = {
-    family = "inet";
-    content = nftlib.toTextBlockPretty (
-      nftlib.dsl.table "inet" "filter" {
-        chains.input = {
-          type = "filter";
-          hook = "input";
-          prio = 0;
-          policy = "drop";
-          rules = [ [ nftlib.dsl.accept ] ];
-        };
-      }
-    );
-  };
+  tables.filter = nftlib.toNixosTable (
+    nftlib.dsl.table "inet" "filter" {
+      chains.input = {
+        type = "filter";
+        hook = "input";
+        prio = 0;
+        policy = "drop";
+        rules = [ [ nftlib.dsl.accept ] ];
+      };
+    }
+  );
 };
 ```
+
+For another host that supplies the `table { … }` wrapper, `toTextBlockPretty` renders only the block form: the table's contents, including its `flags` and `comment`, with each rule inside its chain.
 
 ## Validate hand-written rulesets
 

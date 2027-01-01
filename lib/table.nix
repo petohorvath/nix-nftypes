@@ -1,10 +1,11 @@
 /*
   One table tree, two renderings: `expandTables` turns Table trees into
-  imperative commands, merging those of one table, and `toTextBlock` /
-  `toTextBlockPretty` render one in block form. Preparation keeps validated rules with their chains; only
-  command expansion flattens them. The prepared shape is private to this
-  module, so block rendering never has to recover ownership from commands or
-  pass rules through the text renderer's formatting context.
+  imperative commands, merging those of one table, and `toTextBlock`,
+  `toTextBlockPretty`, and `toNixosTable` render one in block form.
+  Preparation keeps validated rules with their chains; only command
+  expansion flattens them. The prepared shape is private to this module, so
+  block rendering never has to recover ownership from commands or pass
+  rules through the text renderer's formatting context.
 */
 {
   compatibility,
@@ -278,6 +279,19 @@ let
     in
     lib.concatMap expandAtFirst keyed;
 
+  # Check that `tree` is a Table tree from `dsl.table` and prepare it.
+  # Throws naming `api` on anything else.
+  prepareTableTree =
+    api: tree:
+    if !(tableTreeMarker.isTableTree tree) then
+      fail api "expected one Table tree from `dsl.table`, got ${describe tree}; render a ruleset with `toText`"
+    else
+      prepareTable tree;
+
+  # Validate even an empty table's omitted wrapper fields before rendering
+  # its prepared block; construction stays lazy until the string is needed.
+  renderPreparedBlock = render: table: builtins.deepSeq table.body (render table);
+
   /*
     Render one Table tree's contents in block form. `api` names the
     renderer in errors, `pretty` selects multi-line output, and `tree` is
@@ -293,19 +307,36 @@ let
       # Bound before `tree`, so each renderer builds its text modules once.
       render = text.renderTableBlock api pretty;
     in
-    tree:
-    if !(tableTreeMarker.isTableTree tree) then
-      fail api "expected one Table tree from `dsl.table`, got ${describe tree}; render a ruleset with `toText`"
-    else
-      let
-        table = prepareTable tree;
-      in
-      # Validate even an empty table's omitted wrapper fields. Construction
-      # stays lazy; validation is forced when the rendered string is needed.
-      builtins.deepSeq table.body (render table);
+    tree: renderPreparedBlock render (prepareTableTree api tree);
 in
 {
   inherit expandTables;
+
+  /*
+    Render a Table tree for nixpkgs' `networking.nftables.tables.<name>`.
+    Takes the Table tree and returns `{ family; name; content; }`, with
+    the tree's family and name and the text `toTextBlockPretty` renders.
+    nixpkgs writes the name bare in its `table <family> <name> { … }`
+    wrapper, so `name` is refused or quoted as `toText` does it. Throws
+    when `tree` is not a Table tree, whichever attribute is read; see
+    `renderTableBlock` for the failures of `content`.
+  */
+  toNixosTable =
+    let
+      api = "toNixosTable";
+      # Bound before `tree`, so trees share the text modules.
+      render = text.renderTableBlock api true;
+      renderName = text.renderTableName api;
+    in
+    tree:
+    let
+      table = prepareTableTree api tree;
+    in
+    builtins.seq table {
+      inherit (table.body) family;
+      name = renderName table.body.name;
+      content = renderPreparedBlock render table;
+    };
 
   /*
     Render a Table tree for a host module that supplies the

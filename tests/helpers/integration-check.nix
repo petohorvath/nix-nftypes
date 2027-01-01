@@ -40,12 +40,16 @@ let
       ) observationPaths
     )
   }}";
-  # The suites use only `nixpkgs.lib`, so the package set's `lib` stands in
-  # for the flake input, which the sandbox cannot evaluate as a flake.
+  # The suites use only nixpkgs' `lib` and source path, so the package set's
+  # stand in for the flake input, which the sandbox cannot evaluate as a
+  # flake.
   testsExpr = ''
     let
       suites = import ${src}/tests/integration {
-        nixpkgs.lib = import ${pkgs.path}/lib;
+        nixpkgs = {
+          lib = import ${pkgs.path}/lib;
+          outPath = ${pkgs.path};
+        };
         observationPaths = ${observationPathsExpr};
       };
     in

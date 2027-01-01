@@ -70,7 +70,7 @@ import-from-derivation, but building them runs the target architecture's
 | Group                   | Tests                                                                                                                                                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Nix/schema/DSL          | `nix-unit`: schema, DSL parity, restricted types, DSL validation and its error messages                                                                                                                           |
-| Renderer behavior       | `nix-unit`: text and table-block parity; VM: JSON integration, table-block integration, Render equivalence                                                                                                        |
+| Renderer behavior       | `nix-unit`: text and table-block parity, NixOS tables; `integration-nixos-nftables-module`: nixpkgs' nftables module takes a rendered table; VM: JSON integration, table-block integration, Render equivalence    |
 | Safety regressions      | `nix-unit`: comments, interface names, verdict targets, scalar/token/reference names, datatypes, units, CT timeout keys, priorities; VM: comment and interface-name Read-back                                     |
 | Source policy and drift | `lint`: nixpkgs source policy; source checks: provenance, upstream corpus, enum/tag extraction, tooling self-tests; VM: Read-back of loaded rulesets (`integration-nftables-roundtrip`), "still misbehaves" cases |
 

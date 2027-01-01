@@ -1,8 +1,9 @@
 /*
   Assembles the repo-specific `integration-<suite>` entries of the
-  `checks` output for one package set, each reading the probe records of
-  the package set's `nft` binary or of the patched source taken from the
-  exported `nftables-source` package. The unit suites run in the
+  `checks` output for one package set. Each reads the probe records of the
+  package set's `nft` binary or of the patched source taken from the
+  exported `nftables-source` package, or evaluates the package set's NixOS
+  modules. The unit suites run in the
   `nix-unit` entry of nix-unit's flake-parts module (dev/default.nix).
 
   The project policy builds the entries again with its stable and
@@ -71,6 +72,12 @@ let
     ];
   };
 
+  # The integration suites that evaluate the library's output inside
+  # nixpkgs' NixOS modules. They read no probe records.
+  nixosSuites = {
+    nixos-nftables-module = [ ];
+  };
+
   integrationEntry =
     requiredSystemFeatures: suite: observations:
     let
@@ -82,7 +89,8 @@ let
       postCheck = (summaries.${suite} or (_: "")) suiteObservationPaths;
     });
 in
-lib.attrsets.unionOfDisjoint (lib.mapAttrs' (integrationEntry [ ]) sourceSuites)
+lib.attrsets.unionOfDisjoint
+  (lib.mapAttrs' (integrationEntry [ ]) (lib.attrsets.unionOfDisjoint sourceSuites nixosSuites))
   # The NixOS VM run of their probes requires these features.
   (
     lib.mapAttrs' (integrationEntry [
