@@ -2628,6 +2628,17 @@ textDriftTests
     expectedError.msg = "validate\\.payload. is not of type";
   };
 
+  # Named payload branch rejects `tunnel` on its own check, even though
+  # `payloadBody` tries `payloadTunnelBody` first.
+  testPayloadNamedTunnelForbidden = {
+    expr = nftlib.types.expressionBodies.payloadNamedBody.check {
+      tunnel = "vxlan";
+      protocol = "ip";
+      field = "saddr";
+    };
+    expected = false;
+  };
+
   # ------------------------------------------------------------------
   # `last` statement (bare null form)
   # ------------------------------------------------------------------
@@ -3387,6 +3398,27 @@ textDriftTests
     expected = ''{"tcp option":{"base":2,"len":16,"offset":16}}'';
   };
 
+  # Named TCP option missing `name` must be rejected by the union
+  testTcpOptionNamedIncompleteRejected = {
+    expr = roundtrip nftlib.types.expression {
+      "tcp option" = {
+        field = "size";
+      };
+    };
+    expectedError.msg = "validate\\.\"tcp option\". is not of type";
+  };
+
+  # Named TCP option with raw `base` key must be rejected by the union
+  testTcpOptionNamedBaseForbidden = {
+    expr = roundtrip nftlib.types.expression {
+      "tcp option" = {
+        base = 1;
+        name = "maxseg";
+      };
+    };
+    expectedError.msg = "validate\\.\"tcp option\". is not of type";
+  };
+
   # payload tunnel form (parser_json.c:686)
   testPayloadTunnelForm = {
     expr = roundtrip nftlib.types.expression {
@@ -3471,6 +3503,40 @@ textDriftTests
       };
     };
     expectedError.msg = "validate\\.tunnel\\.tunnel\\.gbp.*does not exist";
+  };
+
+  # Tunnel encapsulation missing `gbp` and `version` must fail at the union
+  testTunnelEncapsulationIncompleteRejected = {
+    expr = roundtrip nftlib.types.readBackObject {
+      tunnel = {
+        family = "inet";
+        table = "t";
+        name = "x";
+        type = "erspan";
+        tunnel = {
+          index = 1;
+        };
+      };
+    };
+    expectedError.msg = "validate\\.tunnel\\.tunnel. is not of type";
+  };
+
+  # ERSPAN v2 variant rejects unsupported versions at the union check
+  testTunnelErspanUnsupportedVersionRejected = {
+    expr = roundtrip nftlib.types.readBackObject {
+      tunnel = {
+        family = "inet";
+        table = "t";
+        name = "x";
+        type = "erspan";
+        tunnel = {
+          version = 3;
+          dir = "ingress";
+          hwid = 1;
+        };
+      };
+    };
+    expectedError.msg = "validate\\.tunnel\\.tunnel. is not of type";
   };
 
   # ------------------------------------------------------------------
