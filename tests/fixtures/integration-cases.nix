@@ -143,6 +143,15 @@ let
   keysRejectingOctalAnd =
     more: lib.mapAttrs (tag: keys: keys ++ (more.${tag} or [ ])) keysRejectingOctal;
 
+  # The keys of flags. nft lists a comparison of their masked bits with 0
+  # with the operator `!`, which the schema rejects (docs/spec-coverage.md).
+  # Text writes their strings bare.
+  keysListedNegated.ct = [
+    "label"
+    "state"
+    "status"
+  ];
+
   # Every datatype whose elements can be `010`, but `cgroupsv2`, whose
   # elements are paths of the host's.
   datatypesTakingOctal = [
@@ -1582,7 +1591,7 @@ rec {
         (matchEveryKey {
           name = "operand";
           matchOf = key: dsl.eq (dsl.expr.bitAnd key "010") 0;
-          except = keysRejectingOctal;
+          except = keysRejectingOctalAnd keysListedNegated;
         })
         (matchEveryKey {
           name = "compared";
@@ -1619,7 +1628,7 @@ rec {
           matchOf = key: dsl.eq key (dsl.expr.prefix "010" 8);
           except = keysRejectingOctalAnd {
             meta = [ "secmark" ];
-            ct = [ "secmark" ];
+            ct = [ "secmark" ] ++ keysListedNegated.ct;
           };
         })
         (dsl.table "inet" "strings" {
