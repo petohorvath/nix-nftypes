@@ -219,14 +219,15 @@ let
   '';
 
   /*
-    A name that nft's lexer reads as a keyword where it goes fails to
-    parse in text, quoted or not, while JSON loads it, so text refuses it
-    (lib/text/keywords.nix). Checks the text line `text` with `nft -c`
+    A word that nft's lexer reads as a keyword where a name or value goes
+    fails to parse in text, while JSON loads it, so text refuses it: an
+    object name (lib/text/keywords.nix), a datatype, or a value to set.
+    Checks the text line `text` with `nft -c`
     after `ruleset`, and prints its exit status and the token nft didn't
-    expect, the name `keyword`; nftables 1.1.6 also lists the tokens it
+    expect, `token`; nftables 1.1.6 also lists the tokens it
     did.
   */
-  keywordNameCase = name: keyword: ruleset: text: {
+  keywordCase = name: token: ruleset: text: {
     inherit name ruleset;
     knownDifference = "docs/text-coverage.md";
     inspect = ''
@@ -238,7 +239,7 @@ let
       echo "exit status $status"
       grep -m 1 -o 'Error: syntax error, unexpected [^,]*' subject.out || true
     '';
-    misbehaviour = "exit status 1\nError: syntax error, unexpected ${keyword}\n";
+    misbehaviour = "exit status 1\nError: syntax error, unexpected ${token}\n";
   };
 
   ipTable.nftables = [
@@ -249,6 +250,20 @@ let
       };
     }
   ];
+
+  # `ipTable` with a set `s` of datatype `type`.
+  ipTableWithSet = type: {
+    nftables = ipTable.nftables ++ [
+      {
+        add.set = {
+          family = "ip";
+          table = "t";
+          name = "s";
+          inherit type;
+        };
+      }
+    ];
+  };
 
   # For delete, list, and destroy, the JSON object-command path passes the
   # kernel object number as nft's command object type: a ct expectation (9)
@@ -360,13 +375,13 @@ in
       fixedFrom = "1.1.7";
       fixed = "exit status 1\nError: Right hand side of relational expression (==) must be constant\n";
     }
-    (keywordNameCase "keyword-map-name-fails-in-text" "fwd" ipTable
+    (keywordCase "keyword-map-name-fails-in-text" "fwd" ipTable
       "add map ip t fwd { type inet_service : ipv4_addr; }"
     )
-    (keywordNameCase "counter-keyword-counter-name-fails-in-text" "packets" ipTable
+    (keywordCase "counter-keyword-counter-name-fails-in-text" "packets" ipTable
       "add counter ip t packets"
     )
-    (keywordNameCase "at-keyword-set-reference-fails-in-text" "ll" {
+    (keywordCase "at-keyword-set-reference-fails-in-text" "ll" {
       nftables = ipTable.nftables ++ [
         {
           add.chain = {
@@ -385,6 +400,38 @@ in
         }
       ];
     } "add rule ip t c ip saddr @ll")
+    (keywordCase "day-datatype-fails-in-text" "day" (ipTableWithSet "day")
+      "add set ip t s { type day; }"
+    )
+    (keywordCase "hour-datatype-fails-in-text" "hour" (ipTableWithSet "hour")
+      "add set ip t s { type hour; }"
+    )
+    (keywordCase "constant-mark-value-fails-in-text" "newline" {
+      nftables = ipTable.nftables ++ [
+        {
+          add.chain = {
+            family = "ip";
+            table = "t";
+            name = "c";
+          };
+        }
+        {
+          add.rule = {
+            family = "ip";
+            table = "t";
+            chain = "c";
+            expr = [
+              {
+                mangle = {
+                  key.meta.key = "mark";
+                  value = "tcp";
+                };
+              }
+            ];
+          };
+        }
+      ];
+    } "add rule ip t c meta mark set tcp")
     (partialChainCase "chain-hook-without-type" { hook = "input"; })
     (partialChainCase "chain-type-without-hook" { type = "filter"; })
     (partialChainCase "chain-prio-without-hook" { prio = 0; })

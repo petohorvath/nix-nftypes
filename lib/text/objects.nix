@@ -127,13 +127,22 @@ let
         }
         "refusing to render a set/map datatype that nft's lexer doesn't read as one name. The renderer emits the value bare into a `type <X>` clause (or joined with ` . ` for concatenated keys), and the lexer ends a name at the first byte that can't continue it, so the rest would load as further nft syntax, such as another chain. A datatype is one name, such as `ipv4_addr`.";
 
+  # A safe datatype that nft's text reads as a name in a type clause. It
+  # reads these two as the keywords of `meta day` and `meta hour`.
+  renderDatatypeName =
+    field: name:
+    if assertSafeDatatype field name && (name == "day" || name == "hour") then
+      primitives.refuseNoTextSpelling field "nft's text fails to parse the keyword `${name}` as a datatype. Declare the type from an expression, as in `{ typeof = { meta = { key = \"${name}\"; }; }; }`."
+    else
+      name;
+
   # Render a datatype: string → "ipv4_addr"; list → "ipv4_addr . port".
   renderDatatype =
     field: dt:
     if builtins.isString dt then
-      lib.seq (assertSafeDatatype field dt) dt
+      renderDatatypeName field dt
     else if builtins.isList dt then
-      lib.seq (lib.all (assertSafeDatatype field) dt) (lib.concatStringsSep " . " dt)
+      lib.concatMapStringsSep " . " (renderDatatypeName field) dt
     else
       fail "unrecognized datatype shape";
 
@@ -368,8 +377,8 @@ let
   # elements) is identical. A comment is refused: nft lists it, but its
   # JSON parser ignores it.
   #
-  # Elements whose datatype makes them interface names are quoted (see
-  # `slotOfDatatype`); bare, nft reads `010` as a number.
+  # Elements of a datatype whose strings nft would misread bare, as `010`
+  # for an interface name, are quoted (see `slotOfDatatype`).
   renderSetOrMapBody =
     kind: typeLineFor: ctx: body:
     let

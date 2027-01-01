@@ -615,7 +615,7 @@ in
         ];
       };
     };
-    expected = "add rule arp t c arp saddr ether == 00:11:22:33:44:55\n";
+    expected = "add rule arp t c arp saddr ether == \"00:11:22:33:44:55\"\n";
   };
 
   testMatchAnonymousSet = {

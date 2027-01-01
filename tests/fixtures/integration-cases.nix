@@ -47,6 +47,7 @@ let
 
   inherit (dsl.fields)
     ct
+    ether
     ip
     meta
     tcp
@@ -77,23 +78,28 @@ let
   ];
 
   /*
-    Rules that match every meta, ct, fib, and osf key with `value`, by the
-    table each loads in. They cover the public enums, not the facts text
-    quotes by (lib/schema/expression-keys.nix), so a key whose value text
-    misreads for lack of a `quote`, a new one included, loads different
-    rules through JSON and text. `except` names the keys for which nft's
-    JSON parser rejects the value.
+    The tables `<name>` of rules that match every meta, ct, fib, and osf
+    key, each with the match that `matchOf` builds from the key's
+    expression. They cover the public enums, not the facts text quotes by
+    (lib/schema/expression-keys.nix), so a key whose value text misreads
+    for lack of a `quote`, a new one included, loads different rules
+    through JSON and text. `except` names the keys for which nft's JSON
+    parser rejects the match.
   */
   matchEveryKey =
-    { value, except }:
+    {
+      name,
+      matchOf,
+      except,
+    }:
     let
       keysOf = enum: tag: lib.subtractLists (except.${tag} or [ ]) enums.${enum};
-      match = expression: [ (dsl.eq expression value) ];
+      match = expression: [ (matchOf expression) ];
       metaKeys = lib.partition (key: builtins.elem key bridgeMetaKeys) (keysOf "metaKey" "meta");
       ctKeys = lib.partition (key: builtins.elem key ctKeysNeedingDir) (keysOf "ctKey" "ct");
       metaRules = map (key: match { meta = { inherit key; }; });
     in
-    {
+    lib.mapAttrsToList (family: rules: dsl.table family name { chains.c.rules = rules; }) {
       inet =
         metaRules metaKeys.wrong
         ++ map (key: match { ct = { inherit key; }; }) ctKeys.wrong
@@ -118,6 +124,73 @@ let
         }
       ) ctKeys.right;
     };
+
+  # The keys for which nft's JSON parser rejects `010` in every position.
+  keysRejectingOctal = {
+    meta = [
+      "broute"
+      "day"
+      "nftrace"
+    ];
+    ct = [
+      "event"
+      "ip6 saddr"
+      "ip6 daddr"
+    ];
+  };
+
+  # Those, and the keys in `more`.
+  keysRejectingOctalAnd =
+    more: lib.mapAttrs (tag: keys: keys ++ (more.${tag} or [ ])) keysRejectingOctal;
+
+  # The keys of flags. nft lists a comparison of their masked bits with 0
+  # with the operator `!`, which the schema rejects (docs/spec-coverage.md).
+  # Text writes their strings bare.
+  keysListedNegated.ct = [
+    "label"
+    "state"
+    "status"
+  ];
+
+  # Every datatype whose elements can be `010`, but `cgroupsv2`, whose
+  # elements are paths of the host's.
+  datatypesTakingOctal = [
+    "arp_op"
+    "boolean"
+    "classid"
+    "ct_dir"
+    "ct_event"
+    "ct_label"
+    "ct_state"
+    "ct_status"
+    "dccp_pkttype"
+    "devgroup"
+    "dscp"
+    "ether_addr"
+    "ether_type"
+    "fib_addrtype"
+    "gid"
+    "icmp_code"
+    "icmp_type"
+    "icmpv6_code"
+    "icmpv6_type"
+    "icmpx_code"
+    "iface_index"
+    "iface_type"
+    "ifname"
+    "igmp_type"
+    "inet_proto"
+    "inet_service"
+    "ipv4_addr"
+    "mark"
+    "mh_type"
+    "nf_proto"
+    "pkt_type"
+    "realm"
+    "tcp_flag"
+    "time"
+    "uid"
+  ];
 
   # Sets and a map whose elements count, and a meter, for the reset cases.
   counterSets = ''
@@ -1502,25 +1575,183 @@ rec {
     # in base 10.
     {
       name = "expression-keys-misread-value";
-      children =
-        lib.mapAttrsToList (family: rules: dsl.table family "t" { chains.c.rules = rules; })
-          (matchEveryKey {
-            value = "010";
-            except = {
-              meta = [
-                "broute"
-                "day"
-                "nftrace"
-                "secmark"
-              ];
-              ct = [
-                "event"
-                "secmark"
-                "ip6 saddr"
-                "ip6 daddr"
-              ];
+      children = matchEveryKey {
+        name = "t";
+        matchOf = key: dsl.eq key "010";
+        except = keysRejectingOctalAnd {
+          meta = [ "secmark" ];
+          ct = [ "secmark" ];
+        };
+      };
+    }
+    # The same inside a binary operation, on either side of the match.
+    {
+      name = "operations-misread-value";
+      children = [
+        (matchEveryKey {
+          name = "operand";
+          matchOf = key: dsl.eq (dsl.expr.bitAnd key "010") 0;
+          except = keysRejectingOctalAnd keysListedNegated;
+        })
+        (matchEveryKey {
+          name = "compared";
+          matchOf = key: dsl.eq (dsl.expr.bitAnd key 255) "010";
+          except = keysRejectingOctalAnd {
+            meta = [ "ibrhwaddr" ];
+            ct = [ "label" ];
+          };
+        })
+        (matchEveryKey {
+          name = "value";
+          matchOf = key: dsl.eq key (dsl.expr.bitOr "010" "020");
+          except = keysRejectingOctalAnd {
+            meta = [ "secmark" ];
+            ct = [ "secmark" ];
+          };
+        })
+        # JSON reads a protocol name as its number, as text does bare.
+        (dsl.table "inet" "words" {
+          chains.c.rules = [
+            [ (dsl.eq (dsl.expr.bitAnd meta.skuid "tcp") 0) ]
+            [ (dsl.eq (dsl.expr.bitAnd ether.saddr "tcp") 0) ]
+            [ (dsl.eq (dsl.expr.bitAnd meta.priority "tcp") 0) ]
+            [ (dsl.mangle meta.mark (dsl.expr.bitAnd meta.iif "010")) ]
+          ];
+        })
+      ];
+    }
+    {
+      name = "prefixes-misread-value";
+      children = [
+        (matchEveryKey {
+          name = "t";
+          matchOf = key: dsl.eq key (dsl.expr.prefix "010" 8);
+          except = keysRejectingOctalAnd {
+            meta = [ "secmark" ];
+            ct = [ "secmark" ] ++ keysListedNegated.ct;
+          };
+        })
+        (dsl.table "inet" "strings" {
+          sets = {
+            helpers = {
+              type.typeof = ct.helper;
+              flags = "interval";
+              elements = [ (dsl.expr.prefix "010" 8) ];
             };
-          });
+            fingerprints = {
+              type.typeof = dsl.fields.osf.version;
+              flags = "interval";
+              elements = [ (dsl.expr.prefix "Linux:3.0" 48) ];
+            };
+          };
+        })
+      ];
+    }
+    # nft parses a hardware address in base 16, so `010` and `0x10` both end
+    # in `10`. The lexer reads them as 8 and 16.
+    {
+      name = "hardware-addresses-misread-value";
+      children =
+        lib.mapAttrsToList
+          (
+            family: addresses:
+            dsl.table family "t" {
+              sets = lib.mapAttrs (_: address: {
+                type.typeof = address;
+                elements = [
+                  "010"
+                  "0x20"
+                  "aa:bb:cc:dd:ee:ff"
+                ];
+              }) addresses;
+              chains.c.rules = lib.concatMap (address: [
+                [ (dsl.eq address "010") ]
+                [ (dsl.eq address "0x10") ]
+                [ (dsl.eq address "aa:bb:cc:dd:ee:ff") ]
+                [ (dsl.eq address (dsl.expr.range "010" "0x20")) ]
+                [ (dsl.eq address (dsl.expr.prefix "aa:bb:cc:00:00:00" 24)) ]
+                [ (dsl.eq (dsl.expr.bitAnd address "010") "010") ]
+                [
+                  (dsl.inSet address [
+                    "010"
+                    "0x20"
+                  ])
+                ]
+                [
+                  (dsl.vmap address [
+                    [
+                      "010"
+                      accept
+                    ]
+                  ])
+                ]
+              ]) (lib.attrValues addresses);
+            }
+          )
+          {
+            inet = {
+              source = ether.saddr;
+              destination = ether.daddr;
+            };
+            arp = {
+              source = dsl.fields.arp.saddrEther;
+              destination = dsl.fields.arp.daddrEther;
+            };
+          };
+    }
+    # Every datatype, so one that text misreads for lack of a `quote` loads
+    # different elements, and the shapes an element takes, for one of them.
+    {
+      name = "declared-types-misread-value";
+      children = [
+        (dsl.table "inet" "t" {
+          sets =
+            lib.genAttrs' datatypesTakingOctal (
+              type:
+              lib.nameValuePair "${type}_s" {
+                inherit type;
+                elements = [ "010" ];
+              }
+            )
+            // {
+              addresses = {
+                type = "ether_addr";
+                elements = [ "0x10" ];
+              };
+              ranges = {
+                type = "uid";
+                flags = "interval";
+                elements = [ (dsl.expr.range "010" "020") ];
+              };
+              operations = {
+                type = "uid";
+                elements = [ (dsl.expr.bitOr "010" "020") ];
+              };
+              pairs = {
+                type = [
+                  "uid"
+                  "mark"
+                ];
+                elements = [
+                  (dsl.expr.concat [
+                    "010"
+                    "010"
+                  ])
+                ];
+              };
+            };
+          maps.users = {
+            type = "iface_index";
+            dataType = "uid";
+            elements = [
+              [
+                "010"
+                "020"
+              ]
+            ];
+          };
+        })
+      ];
     }
     # Values nft's text parses only quoted, or misreads bare, in each
     # position that gives a value its key.
