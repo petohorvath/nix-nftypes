@@ -437,7 +437,7 @@ let
             };
           }
         ]);
-        expected = "add rule inet t c meta priority set 1:a\n";
+        expected = "add rule inet t c meta priority set \"1:a\"\n";
       };
       # An IPv6 address that an expression ends with stands apart from the
       # port, which nft's lexer would read as its last group.

@@ -7,12 +7,13 @@
 }:
 
 /*
-  How text writes a string compared with each meta, ct, fib, and osf key.
-  The tests cover every key of lib/schema/expression-keys.nix, so a new
-  key is tested as soon as it has an entry. They hold the renderer to the
-  table, whose quoted keys `testQuotedKeyInventory` pins; the
-  `expression-keys-misread-value` Integration case asks nft whether a key
-  needs quoting.
+  How text writes a string that is a value of an Expression key, a
+  hardware address, or a datatype: alone, in a prefix, range, or
+  operation, or as a value to set. The key tests cover every key of
+  lib/schema/expression-keys.nix, so a new key is tested as soon as it has
+  an entry. They hold the renderer to the table, whose quoted keys
+  `testQuotedKeyInventory` pins; the `*-misread-value` Integration cases
+  ask nft whether a key, field, or datatype needs quoting.
 */
 let
   inherit (internal) expressionKeys;
@@ -462,6 +463,48 @@ let
         }
       ]);
       expected = "add rule inet t c meta mark set meta iif & \"010\"\n";
+    };
+
+    # A value to set is one of the key it sets.
+    testQuotesMangleValues = {
+      expr =
+        map
+          (
+            { key, value }:
+            toText (rawRule [
+              { mangle = { inherit key value; }; }
+            ])
+          )
+          [
+            {
+              key.payload = {
+                protocol = "ether";
+                field = "saddr";
+              };
+              value = "010";
+            }
+            {
+              key.payload = {
+                protocol = "arp";
+                field = "daddr ether";
+              };
+              value = "aa:bb:cc:dd:ee:ff";
+            }
+            {
+              key.meta.key = "priority";
+              value = "1:10";
+            }
+            {
+              key.meta.key = "mark";
+              value = "010";
+            }
+          ];
+      expected = [
+        "add rule inet t c ether saddr set \"010\"\n"
+        "add rule inet t c arp daddr ether set \"aa:bb:cc:dd:ee:ff\"\n"
+        "add rule inet t c meta priority set \"1:10\"\n"
+        "add rule inet t c meta mark set 010\n"
+      ];
     };
 
     # nft's JSON parser reads these words as numbers, as its text does when

@@ -209,10 +209,13 @@ let
       in
       lib.concatStringsSep " " parts;
 
-  # mangle: `<key> set <value>`. The schema allows any expression for both
-  # sides; payload/meta/ct mangling all flow through this shape. A constant
-  # word, such as `tcp`, is a keyword that nft's text takes on the right of a
-  # match and in a set, but not in a value to set.
+  /*
+    mangle: `<key> set <value>`. The schema allows any expression for both
+    sides; payload/meta/ct mangling all flow through this shape. The value
+    is quoted as the key needs (`renderRightOf`). A constant word, such as
+    `tcp`, is a keyword that nft's text takes on the right of a match and
+    in a set, but not in a value to set.
+  */
   renderMangle =
     ctx:
     { key, value }:
@@ -222,7 +225,9 @@ let
     if constantWord != null then
       primitives.refuseNoTextSpelling "mangle value" "nft's text fails to parse the keyword `${constantWord}` in a value to set, where nft's JSON parser reads it as a number. Give the number as an integer."
     else
-      "${renderStatementHead "mangle key" ctx key} set ${renderInnerExpression ctx value}";
+      "${renderStatementHead "mangle key" ctx key} set ${
+        renderRightOf "mangle value" key (resetPrec ctx) value
+      }";
 
   # quota: str → named ref;
   # attrset → `quota [over] <val> <unit> [used <u> <unit>]`.

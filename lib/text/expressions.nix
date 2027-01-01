@@ -31,7 +31,6 @@ let
   inherit (primitives) safeToken;
   inherit (import ../range-string.nix { }) isRangeString;
   inherit (import ../schema/expression-keys.nix { inherit lib; })
-    constantWords
     keysByTag
     quoteOf
     quoteOfDatatype
@@ -85,7 +84,65 @@ let
     else
       fail "cannot render scalar of unknown type";
 
+  # ---- compound values --------------------------------------------------
+
+  # CIDR prefix: <addr>/<len>, the address rendered by `renderAddr`. nft's
+  # lexer reads a `/` after a name as part of the name, and a bare string
+  # with a single `:` is no address: `1:2/8` loads as `0.0.0.1` and more.
+  renderPrefixOf =
+    renderAddr:
+    { addr, len }:
+    let
+      rendered = renderAddr addr;
+      isQuoted = lib.hasSuffix "\"" rendered;
+    in
+    if
+      !isQuoted
+      && (primitives.endsInName rendered || primitives.hasSingleColon (primitives.lastWord rendered))
+    then
+      primitives.refuseNoTextSpelling "prefix addr" "`${rendered}` is no address, and nft's lexer would not end it before the `/`."
+    else
+      "${rendered}/${safeToken "prefix len" len}";
+
+  # Range: <lo>-<hi>, each end rendered by `renderEnd`. Schema enforces
+  # exactly two elements.
+  renderRangeOf =
+    renderEnd: xs:
+    primitives.range "range" (renderEnd (builtins.elemAt xs 0)) (renderEnd (builtins.elemAt xs 1));
+
+  /*
+    nft's grammar is left-associative, and its JSON parser folds an operand
+    list left (`[a b c]` is `(a op b) op c`). The first operand needs
+    parens only below this precedence; every later one also at it, or
+    `mark << (1 << 2)` would load as `mark << 1 << 2`, which is `mark << 3`.
+  */
+  renderOperationOf =
+    renderOperand: op: ctx: xs:
+    let
+      myPrec = binopPrec.${op};
+      renderAt = index: renderOperand (withPrec (if index == 0 then myPrec else myPrec + 1) ctx);
+      rendered = lib.concatStringsSep " ${op} " (lib.imap0 renderAt xs);
+    in
+    if myPrec < ctx.parentPrec then "(${rendered})" else rendered;
+
   # ---- quoted values ----------------------------------------------------
+
+  # The strings nft's JSON parser reads as numbers wherever an expression
+  # goes (constant_tbl in json_parse_constant), as its text does when they
+  # are bare: the protocols it has a keyword for, and an icmp type.
+  constantWords = [
+    "tcp"
+    "udp"
+    "udplite"
+    "esp"
+    "ah"
+    "icmp"
+    "icmpv6"
+    "comp"
+    "dccp"
+    "sctp"
+    "redirect"
+  ];
 
   isConstantWord = v: builtins.elem v constantWords;
 
@@ -188,7 +245,8 @@ let
   renderQuotedComponent =
     quote: field: ctx: v:
     let
-      renderPart = partCtx: renderQuotedComponent quote field partCtx;
+      renderPart = renderQuotedComponent quote field;
+      renderOperand = renderQuotedComponent (exceptConstantWords quote) field;
     in
     if builtins.isString v && !(lib.hasPrefix "@" v) && v != "*" then
       quote field v
@@ -197,9 +255,7 @@ let
     else if isPrefix v then
       renderPrefixOf (renderPart (resetPrec ctx)) v.prefix
     else if operandsOf v != [ ] then
-      renderOperationOf (renderQuotedComponent (exceptConstantWords quote) field) (builtins.head (
-        builtins.attrNames v
-      )) ctx (operandsOf v)
+      renderOperationOf renderOperand (lib.head (lib.attrNames v)) ctx (operandsOf v)
     else
       renderExpression ctx v;
 
@@ -308,9 +364,9 @@ let
 
   renderSet = renderSetIn plainSlot plainSlot;
 
-  # The right side of a match, or the map of a lookup, whose left side or
-  # key is `left`: a value, or an anonymous set or map of values, of the
-  # slot `left` gives.
+  # The right side of a match or mangle, or the map of a lookup, whose left
+  # side or key is `left`: a value, or an anonymous set or map of values,
+  # of the slot `left` gives.
   renderRightOf =
     field: left: ctx: v:
     let
@@ -331,31 +387,7 @@ let
       renderRightOf "map lookup key" key (resetPrec ctx) data
     }";
 
-  # CIDR prefix: <addr>/<len>, the address rendered by `renderAddr`. nft's
-  # lexer reads a `/` after a name as part of the name, and a bare string
-  # with a single `:` is no address: `1:2/8` loads as `0.0.0.1` and more.
-  renderPrefixOf =
-    renderAddr:
-    { addr, len }:
-    let
-      rendered = renderAddr addr;
-      isQuoted = lib.hasSuffix "\"" rendered;
-    in
-    if
-      !isQuoted
-      && (primitives.endsInName rendered || primitives.hasSingleColon (primitives.lastWord rendered))
-    then
-      primitives.refuseNoTextSpelling "prefix addr" "`${rendered}` is no address, and nft's lexer would not end it before the `/`."
-    else
-      "${rendered}/${safeToken "prefix len" len}";
-
   renderPrefix = ctx: renderPrefixOf (renderExpression (resetPrec ctx));
-
-  # Range: <lo>-<hi>, each end rendered by `renderEnd`. Schema enforces
-  # exactly two elements.
-  renderRangeOf =
-    renderEnd: xs:
-    primitives.range "range" (renderEnd (builtins.elemAt xs 0)) (renderEnd (builtins.elemAt xs 1));
 
   renderRange = ctx: renderRangeOf (renderExpression (resetPrec ctx));
 
@@ -639,21 +671,6 @@ let
   renderVerdict =
     name: _ctx: _body:
     name;
-
-  /*
-    nft's grammar is left-associative, and its JSON parser folds an operand
-    list left (`[a b c]` is `(a op b) op c`). The first operand needs
-    parens only below this precedence; every later one also at it, or
-    `mark << (1 << 2)` would load as `mark << 1 << 2`, which is `mark << 3`.
-  */
-  renderOperationOf =
-    renderOperand: op: ctx: xs:
-    let
-      myPrec = binopPrec.${op};
-      renderAt = index: renderOperand (withPrec (if index == 0 then myPrec else myPrec + 1) ctx);
-      rendered = lib.concatStringsSep " ${op} " (lib.imap0 renderAt xs);
-    in
-    if myPrec < ctx.parentPrec then "(${rendered})" else rendered;
 
   # An operation at a position that gives its literals no type: one of its
   # own operands does, if any.

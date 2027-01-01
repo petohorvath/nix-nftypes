@@ -13,19 +13,20 @@
     by. Without it, the string renders bare. It is one of:
     - `"ifname"`: quoted, as an interface name;
     - `"string"`: quoted, as the value of a key with any other string;
-    - `"symbol"`: quoted, unless it is one of the `constantWords`, for a
-      key whose value nft parses from the symbol itself.
+    - `"symbol"`: quoted, for a key whose value nft parses from the
+      symbol itself, unless it is a word that nft's JSON parser reads as a
+      number, such as `tcp` (`constantWords` in lib/text/expressions.nix).
 
   Text quotes a string when nft's lexer would read it as something else
   than JSON's symbol. That covers every key with a string value, and each
   key whose value nft parses from the symbol in its own syntax: `010` is
   10 to `iif`, `skuid`, or `hour`, but the lexer reads a bare `010` as the
   octal 8, as nft reads it for every key without a `quote`. The
-  `expression-keys-misread-value` and `operations-misread-value`
-  Integration cases load `010` for every key that takes it, through JSON
-  and text, so they fail when such a key lacks its `quote`. Only
-  `priority` reads `010` alike both ways and still needs one, as in `1e5`,
-  which `expression-key-values` loads.
+  Integration cases `expression-keys-misread-value`,
+  `operations-misread-value`, and `prefixes-misread-value` load `010` for
+  every key that takes it, through JSON and text, so they fail when such a
+  key lacks its `quote`. Only `priority` reads `010` alike both ways and
+  still needs one, as in `1e5`, which `expression-key-values` loads.
 
   Payload fields and datatypes have a `quote` for the same reason
   (`payloadQuotes` and `datatypeQuotes`).
@@ -243,7 +244,8 @@ let
   };
 
   # The payload fields with a `quote`, by protocol: the hardware addresses,
-  # which nft parses in base 16, so `010` ends in `10`.
+  # which nft parses in base 16, so `010` ends in `10`. The
+  # `hardware-addresses-misread-value` Integration case loads them.
   payloadQuotes = {
     ether = {
       daddr = "symbol";
@@ -294,23 +296,6 @@ in
   # The ct keys that take a direction, and those that need one.
   ctDirKeys = keysWhere (entry: entry ? direction) "ct";
   ctKeysNeedingDir = keysWhere (entry: (entry.direction or null) == "required") "ct";
-
-  # The strings nft's JSON parser reads as numbers wherever an expression
-  # goes (constant_tbl in json_parse_constant), as its text does when they
-  # are bare: the protocols it has a keyword for, and an icmp type.
-  constantWords = [
-    "tcp"
-    "udp"
-    "udplite"
-    "esp"
-    "ah"
-    "icmp"
-    "icmpv6"
-    "comp"
-    "dccp"
-    "sctp"
-    "redirect"
-  ];
 
   # The `quote` of a datatype's strings, or null. Takes any value, as
   # `quoteOf` does.

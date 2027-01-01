@@ -185,14 +185,14 @@ let
           name:
           lib.nameValuePair "testRendererRefuses_${surface}_${name}" {
             expr = nftlib.toText (build name);
-            expectedError.msg = helpers.refusals.noTextSpelling fieldOf.${surface};
+            expectedError.msg = helpers.refusals.noTextSpelling (fieldOf.${surface} or "set type");
           }
         )
       )
       (
         surfaces
         // {
-          setType =
+          concatKey =
             name:
             rulesetWithConcatKey [
               "ipv4_addr"

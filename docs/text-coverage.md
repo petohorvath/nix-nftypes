@@ -319,11 +319,11 @@ as exactly the JSON string. Bare, `010` loaded as `8`, `a|b` as `c`, and
   `ibriport` and `obriport`, and fib `oifname`);
 - chain and flowtable devices, and the device of a `dup` or `fwd` statement.
 
-Text also quotes the strings of every other key whose value nft's lexer would
-misread, in a match, vmap, or map lookup on the key, and in the elements of a
-set or map whose typeof key is one:
+Text also quotes the strings of every other expression whose value nft's lexer
+would misread, in a match, vmap, or map lookup on the expression, and in the
+elements of a set or map whose typeof key is one:
 
-| Keys                                                                                 | Bare text                                                                     |
+| Expressions                                                                          | Bare text                                                                     |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | `meta iifkind`, `meta oifkind`, `ct helper`                                          | loads `010` as `"8"`, and can't parse the kind `bridge`                       |
 | `meta iif`, `oif`, `sdif`, `skuid`, `time`, and `hour`, `ct expiration`, fib `oif`   | loads `010` as 8, where JSON loads 10, and can't parse the time `2024-06-01`  |
@@ -331,8 +331,9 @@ set or map whose typeof key is one:
 | `meta priority`                                                                      | can't parse `1e5`, which JSON loads                                           |
 | `osf name`, `osf version`                                                            | can't parse `Linux:3.0`                                                       |
 
-It does the same for the elements of a set, and the keys and values of a map,
-declared with the type `ifname`, `uid`, `iface_index`, `ether_addr`, or `time`.
+It does the same for a value to set, as in `ether saddr set "010"`, and for the
+elements of a set, and the keys and values of a map, declared with the type
+`uid`, `iface_index`, `ether_addr`, or `time`.
 
 These need only the quoted-string rules, so a link kind can hold a `:` and a
 helper name a space. Text quotes the strings inside a value too, for an
@@ -343,18 +344,18 @@ interface name as well:
 - the operands of a binary operation, on either side of a match, and the value
   the operation is compared with, as in `meta skuid & "010" == "020"`.
 
-Every other key's or type's string renders bare, as in `ct state established`:
-nft reads `010` as 8 for it from JSON too.
+The string of any other Expression key, payload field, or datatype renders bare,
+as in `ct state established`: nft reads `010` as 8 for it from JSON too.
 
 nft's JSON parser reads the protocol names `tcp`, `udp`, `udplite`, `esp`, `ah`,
 `icmp`, `icmpv6`, `comp`, `dccp`, and `sctp`, and the word `redirect`, as
 numbers, and so does its text when they are bare. Text handles them by
 position:
 
-- On a key or type whose value is no string, and in an operation, text writes
-  the word bare, so `ether saddr & tcp` loads 6 as JSON does, and nft rejects
-  `meta priority tcp` as it rejects the JSON. Quoted, `meta priority "tcp"`
-  loaded as `none`.
+- For an expression or datatype whose value is no string, and in an operation,
+  text writes the word bare, so `ether saddr & tcp` loads 6 as JSON does, and
+  nft rejects `meta priority tcp` as it rejects the JSON. Quoted,
+  `meta priority "tcp"` loaded as `none`.
 - As an interface name, a link kind, a `ct helper`, or an `osf` value, text
   quotes it and loads the string as written. JSON rejects it, or loads the
   number in an anonymous set.
@@ -364,8 +365,8 @@ position:
 
 A literal element of a `set` or `map` statement, as in `add @s { 010 }`, still
 renders bare, because the statement doesn't carry its set's type: a string such
-as `010` loads as 8 into a set of type `uid`, where JSON loads 10. Give a number
-as an integer.
+as `010` loads as 8 into a set of type `uid`, where JSON loads 10, and nft's
+text fails to parse `tcp` or `redirect` there. Give a number as an integer.
 
 An interface name needs only the quoted-string rules and the kernel's own name
 rules: 1 to 15 bytes, not `.` or `..`, and no `/`, `:`, or whitespace. The
