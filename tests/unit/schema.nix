@@ -2628,9 +2628,10 @@ textDriftTests
     expectedError.msg = "validate\\.payload. is not of type";
   };
 
-  # Named payload branch rejects `tunnel` on its own check, even though
-  # `payloadBody` tries `payloadTunnelBody` first.
-  testPayloadNamedTunnelForbidden = {
+  # `check` alone, not `helpers.validates`: validation also rejects `tunnel`
+  # as an undeclared field, which would hide a missing `forbidKeys`. The
+  # union can't show it either, as it tries `payloadTunnelBody` first.
+  testNamedPayloadTunnelRejected = {
     expr = nftlib.types.expressionBodies.payloadNamedBody.check {
       tunnel = "vxlan";
       protocol = "ip";
@@ -3398,7 +3399,8 @@ textDriftTests
     expected = ''{"tcp option":{"base":2,"len":16,"offset":16}}'';
   };
 
-  # Named TCP option missing `name` must be rejected by the union
+  # The error must name the union itself: without the discriminator, the
+  # named variant takes the body and a nested field's error follows.
   testTcpOptionNamedIncompleteRejected = {
     expr = roundtrip nftlib.types.expression {
       "tcp option" = {
@@ -3408,8 +3410,8 @@ textDriftTests
     expectedError.msg = "validate\\.\"tcp option\". is not of type";
   };
 
-  # Named TCP option with raw `base` key must be rejected by the union
-  testTcpOptionNamedBaseForbidden = {
+  # As above, the union's own error.
+  testTcpOptionNamedBaseRejected = {
     expr = roundtrip nftlib.types.expression {
       "tcp option" = {
         base = 1;
@@ -3505,7 +3507,9 @@ textDriftTests
     expectedError.msg = "validate\\.tunnel\\.tunnel\\.gbp.*does not exist";
   };
 
-  # Tunnel encapsulation missing `gbp` and `version` must fail at the union
+  # No variant takes a body without `gbp` and `version`: VXLAN requires
+  # `gbp`, and the ERSPAN variants check `version`. So the error is the
+  # union's, not a nested field's.
   testTunnelEncapsulationIncompleteRejected = {
     expr = roundtrip nftlib.types.readBackObject {
       tunnel = {
@@ -3521,7 +3525,8 @@ textDriftTests
     expectedError.msg = "validate\\.tunnel\\.tunnel. is not of type";
   };
 
-  # ERSPAN v2 variant rejects unsupported versions at the union check
+  # No ERSPAN variant takes an unsupported version, so the error is the
+  # union's, not that of the `version` field.
   testTunnelErspanUnsupportedVersionRejected = {
     expr = roundtrip nftlib.types.readBackObject {
       tunnel = {

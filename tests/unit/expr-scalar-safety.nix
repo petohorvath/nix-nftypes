@@ -127,8 +127,8 @@ let
     nineGroupIpv6 = "1:2:3:4:5:6:7:8:9";
     eightGroupCompressedIpv6 = "1:2:3:4:5:6:7::8";
     twiceCompressedIpv6 = "1::2:3:4::5:6:7:8";
-    uncompressedMappedIpv6 = "1:2:3:4:5:6:192.0.2.1";
-    eightGroupMappedIpv6 = "1:2:3:4:5:6::192.0.2.1";
+    uncompressedIpv4TailIpv6 = "1:2:3:4:5:6:192.0.2.1";
+    eightGroupIpv4TailIpv6 = "1:2:3:4:5:6::192.0.2.1";
     concatenationOperator = ".";
   };
 
@@ -147,7 +147,7 @@ let
     wildcard = "eth*";
     anyIpv6 = "::";
     mappedIpv6 = "::ffff:192.0.2.1";
-    sevenGroupMappedIpv6 = "1:2:3:4:5::192.0.2.1";
+    sevenGroupIpv4TailIpv6 = "1:2:3:4:5::192.0.2.1";
     sevenGroupCompressedIpv6 = "1:2:3:4:5:6:7::";
     fullIpv6 = "2001:db8:0:0:0:0:0:1";
   };
