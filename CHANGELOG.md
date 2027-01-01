@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `dsl.ruleset` merges Table trees of the same family and name that have no command between them, so a tree that only adds rules to a base chain can come before the tree that declares the chain. Chains and named objects merge field by field, rules concatenate in list order, and set and map `elements` and chain and flowtable `dev` union ([#125](https://github.com/petohorvath/nix-nftypes/issues/125)).
+
 ### Changed
 
+- **Breaking:** Table trees of one table that `dsl.ruleset` merges throw when they set a field to different values, such as a chain's `policy`, a quota's `bytes`, or a table's `comment`, naming the field and both trees. nft took the first or the last value, or rejected the ruleset. Values are compared as written, so `prio = 0` and `prio = "filter"` conflict.
+- **Breaking:** Merging adds all chains of a table at its first tree, in name order, which can change the order in which nft runs base chains with the same hook and priority. Give such chains distinct `prio` values when their order matters.
 - Lock `nixpkgs` to `nixos-26.11`, whose nftables is 1.1.7, instead of `nixos-26.05` with 1.1.6. This changes the `lib` and the `nftables-source` package that a flake gets unless its `nixpkgs` is followed. The schema and the text renderers still support 1.1.6, which CI no longer tests.
 - Isolate `nix-unit` and `treefmt-nix` in `dev/_inputs/flake.nix` through `partitions.dev.extraInputsFlake` so consumers no longer lock or fetch development inputs.
 - `types.expressionBodies.elemReadBackBody` takes only the inline form of an element's statement, as nft lists it. It also took a Reference, such as `counter = "name"`, which nft never lists for an element.

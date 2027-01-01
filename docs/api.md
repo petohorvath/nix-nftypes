@@ -42,12 +42,15 @@ value, and a module property such as `lib.mkIf` in the value throw a
 `dsl.ruleset [ … ]`.
 
 `dsl.ruleset` takes a list of Table trees, rulesets, raw command attrsets, and
-nested lists of these. Table trees are expanded and validated, and a ruleset's
-commands are spliced in place, so `dsl.ruleset [ base extra ]` composes two
-rulesets; raw command attrsets are deliberately passed through as an escape
-hatch. A non-list argument or any other child throws, naming what it got; a
-builder not yet called, such as `dsl.flush.ruleset`, throws asking to call it. Only
-the order of the commands is checked: a reset that nft would ignore throws (see
+nested lists of these. Nested lists flatten first; Table trees of the same
+family and name with no command between them merge before Expansion and validate
+as one tree, at the position of the first of them (see
+[Declarative table tree](#declarative-table-tree)). A ruleset's commands are
+spliced in place, so `dsl.ruleset [ base extra ]` composes two rulesets; raw
+command attrsets are deliberately passed through as an escape hatch. A non-list
+argument or any other child throws, naming what it got; a builder not yet
+called, such as `dsl.flush.ruleset`, throws asking to call it. Only the order of
+the commands is checked: a reset that nft would ignore throws (see
 [Commands](#commands)). A statement that a builder or match operator made is
 validated by it, inside a raw command too.
 
@@ -616,12 +619,41 @@ Object and chain names are emitted in sorted order; rule order remains the
 source-list order. This covers dependencies made explicit by the table tree;
 dependencies hidden in raw nested bodies remain the caller's responsibility.
 
-`dsl.ruleset` expands each Table tree in list order and doesn't merge two
-trees of the same table, so modules that each contribute a tree of one table
-compose only when the tree that declares a base chain comes first. A tree that
-only adds rules to the chain declares it a regular chain, and a later tree's
-base chain of the same name then fails to load. Put the base chain's tree
-first, as with `lib.mkBefore` on a list option that collects the trees.
+`dsl.ruleset` merges Table trees of the same family and name before Expansion
+and expands the merged tree once, at the position of the first of them, so a
+module can add rules to a base chain that a later tree declares. Nested lists
+flatten first, and any built command, raw command, or command spliced from
+a ruleset is a barrier: only trees between two barriers merge, so commands such
+as `flush.table`, `delete.table`, or `add.rule` keep their ordering relative to
+trees on either side. Trees of other tables, empty nested lists, and empty
+rulesets are not barriers. A ruleset already built by `dsl.ruleset` holds
+commands rather than trees, so its tables do not merge with later trees.
+
+When trees of one table merge:
+
+- Chains and each named-object collection union by name, and bodies of the same
+  name merge field by field. Base-chain fields split across trees are allowed;
+  validation runs on the merged tree.
+- A `null` field counts as unset.
+- A chain's `rules` concatenate in list order, and a rule's index in an error,
+  such as `chains.input.rules.2`, counts in the merged chain.
+- Set and map `elements`, and a chain's or flowtable's `dev`, union without
+  duplicates in first-seen order; equal values stay as written.
+- Every other field set to different values throws at the field's path, naming
+  both values and both trees by their child position in `dsl.ruleset`. `flags`
+  compares regardless of order, repeats, and of string versus one-item list.
+  `prio` compares as written, so `"filter"` and `0` conflict.
+
+```text
+nix-nftypes: dsl.table inet.fw: chains.input.policy: conflicting values "drop" in dsl.ruleset child 0 and "accept" in child 2.1
+```
+
+Merging can change the order in which base chains are added: a table's chains
+are added together, in name order. nft runs chains with the same hook and
+priority in an order that depends on when each was added, so give them distinct
+`prio` values when their order matters.
+
+A table contributed by a single tree expands unchanged.
 
 A rule entry is either a non-empty statement list or an attrset with a non-empty
 `statements` list and an optional `comment`. The list order is the rule order,

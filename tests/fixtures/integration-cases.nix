@@ -517,6 +517,40 @@ rec {
       ];
     }
 
+    # -- merged Table trees (rules-only tree before base chain) ------------
+    # Two Table trees for the same table with the rules-only tree first:
+    # without merging, nft fails with `Chain of type "filter" is not
+    # supported`. Uses `ruleset` rather than `children` because block form
+    # renders one Table tree at a time without merging.
+    {
+      name = "merged-table-trees";
+      ruleset = ruleset [
+        (flush.ruleset { })
+        (dsl.table "inet" "fw" {
+          sets.allowed.elements = [ "10.0.0.1" ];
+          chains.input.rules = [
+            [
+              (dsl.inSet ip.saddr "@allowed")
+              accept
+            ]
+          ];
+        })
+        (dsl.table "inet" "fw" {
+          sets.allowed = {
+            type = "ipv4_addr";
+            elements = [ "10.0.0.2" ];
+          };
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = "filter";
+            policy = "drop";
+            rules = [ [ drop ] ];
+          };
+        })
+      ];
+    }
+
     # -- delete: supported kinds ------------------------------------------
     # Prelude adds each object, then the same kind is deleted in the same
     # batch. Table `t` and set `kept` stay, so the listing shows what the

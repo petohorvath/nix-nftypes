@@ -1,7 +1,7 @@
 /*
-  One table tree, two renderings: `expandTable` turns a Table tree into
-  imperative commands, and `toTextBlock` / `toTextBlockPretty` render it in
-  block form. Preparation keeps validated rules with their chains; only
+  One table tree, two renderings: `expandTables` turns Table trees into
+  imperative commands, merging those of one table, and `toTextBlock` /
+  `toTextBlockPretty` render one in block form. Preparation keeps validated rules with their chains; only
   command expansion flattens them. The prepared shape is private to this
   module, so block rendering never has to recover ownership from commands or
   pass rules through the text renderer's formatting context.
@@ -93,6 +93,55 @@ let
 
   requireNamedBodies = noun: requireShape builtins.isAttrs "an attribute set of ${noun} bodies";
 
+  allowedBodyKeys = [
+    "flags"
+    "comment"
+    "chains"
+  ]
+  ++ sortedNames objectKinds;
+
+  # The keys of a Table tree body that go to the table's own declaration.
+  tableOptionKeys = {
+    flags = null;
+    comment = null;
+    handle = null;
+  };
+
+  # Reject unknown keys on a Table tree body. `handle` goes on with the
+  # table's options for `declaredBody` to reject; a singular kind name
+  # points to its plural.
+  checkTableBody =
+    tree: body:
+    let
+      unknownBodyKeys = lib.subtractLists (allowedBodyKeys ++ [ "handle" ]) (sortedNames body);
+      misspelledPlurals = builtins.filter (key: treeKeysBySingular ? ${key}) unknownBodyKeys;
+    in
+    if unknownBodyKeys == [ ] then
+      body
+    else
+      location.fail tree (
+        "unsupported key(s): ${lib.concatStringsSep ", " unknownBodyKeys}; a Table tree takes ${lib.concatStringsSep ", " allowedBodyKeys}"
+        +
+          lib.optionalString (misspelledPlurals != [ ])
+            "; write ${
+              lib.concatMapStringsSep " and " (
+                key: "`${treeKeysBySingular.${key}}` for `${key}`"
+              ) misspelledPlurals
+            }"
+        + lib.optionalString (builtins.elem "elements" unknownBodyKeys) "; give a set or map its elements in its body, as `sets.<name>.elements` or `maps.<name>.elements`, or add them to a set defined elsewhere with `add.element`"
+      );
+
+  mergeTableTrees = import ./dsl/structure/merge-table-trees.nix {
+    inherit
+      checkTableBody
+      lib
+      objectKinds
+      requireNamedBodies
+      requireShape
+      tableOptionKeys
+      ;
+  };
+
   # `tree` is the table tree's location (./dsl/internal/location.nix). An
   # object's key is the name it declares.
   prepareObject =
@@ -150,37 +199,8 @@ let
         "family"
         "name"
       ];
-      allowedBodyKeys = [
-        "flags"
-        "comment"
-        "chains"
-      ]
-      ++ sortedNames objectKinds;
-      # A `handle` goes on with the table's options, for `declaredBody` to
-      # reject.
-      unknownBodyKeys = lib.subtractLists (allowedBodyKeys ++ [ "handle" ]) (sortedNames body);
-      # A singular kind name, such as `set`, is a misspelled plural key.
-      misspelledPlurals = builtins.filter (key: treeKeysBySingular ? ${key}) unknownBodyKeys;
-      checkedBody =
-        if unknownBodyKeys == [ ] then
-          body
-        else
-          location.fail tree (
-            "unsupported key(s): ${lib.concatStringsSep ", " unknownBodyKeys}; a Table tree takes ${lib.concatStringsSep ", " allowedBodyKeys}"
-            +
-              lib.optionalString (misspelledPlurals != [ ])
-                "; write ${
-                  lib.concatMapStringsSep " and " (
-                    key: "`${treeKeysBySingular.${key}}` for `${key}`"
-                  ) misspelledPlurals
-                }"
-            + lib.optionalString (builtins.elem "elements" unknownBodyKeys) "; give a set or map its elements in its body, as `sets.<name>.elements` or `maps.<name>.elements`, or add them to a set defined elsewhere with `add.element`"
-          );
-      tableOptions = builtins.intersectAttrs {
-        flags = null;
-        comment = null;
-        handle = null;
-      } checkedBody;
+      checkedBody = checkTableBody tree body;
+      tableOptions = builtins.intersectAttrs tableOptionKeys checkedBody;
       scope = {
         inherit family;
         table = name;
@@ -217,6 +237,47 @@ let
     ++ map (object: add object.kind object.body) table.objects
     ++ lib.concatMap (chain: map (add "rule") chain.rules) table.chains;
 
+  # A Table tree's family and name as one attribute name, which can't carry
+  # string context. A family or name that isn't a string gives null, and the
+  # tree expands alone to fail in `prepareTable`.
+  tableKey =
+    { family, name, ... }:
+    if builtins.isString family && builtins.isString name then
+      builtins.unsafeDiscardStringContext (
+        builtins.toJSON [
+          family
+          name
+        ]
+      )
+    else
+      null;
+
+  /*
+    Expand a run of Table trees with no command between them. `entries` is
+    `[ { path; tree; } ]`, where `path` is the tree's position among the
+    children of `dsl.ruleset`. Trees of one table merge
+    (./dsl/structure/merge-table-trees.nix) and expand once, at the position
+    of the first; a table's only tree expands as it is.
+  */
+  expandTables =
+    entries:
+    let
+      keyed = map (entry: entry // { key = tableKey entry.tree; }) entries;
+      byKey = builtins.groupBy (entry: entry.key) (builtins.filter (entry: entry.key != null) keyed);
+      expandAtFirst =
+        entry:
+        let
+          group = byKey.${entry.key};
+        in
+        if entry.key == null || builtins.length group == 1 then
+          expandTable entry.tree
+        else if entry.path == (builtins.head group).path then
+          expandTable (mergeTableTrees group)
+        else
+          [ ];
+    in
+    lib.concatMap expandAtFirst keyed;
+
   /*
     Render one Table tree's contents in block form. `api` names the
     renderer in errors, `pretty` selects multi-line output, and `tree` is
@@ -244,7 +305,7 @@ let
       builtins.deepSeq table.body (render table);
 in
 {
-  inherit expandTable;
+  inherit expandTables;
 
   /*
     Render a Table tree for a host module that supplies the

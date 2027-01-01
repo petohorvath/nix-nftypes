@@ -47,6 +47,7 @@
   "match-eq-bitmask"
   "match-eq-shapes"
   "match-in-bitmask"
+  "merged-table-trees"
   "minimal-base-chain"
   "mixed-chain-set-counter"
   "nat-address-types"

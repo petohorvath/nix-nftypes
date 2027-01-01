@@ -16,7 +16,7 @@
   lib,
   objects,
   selectBodiesByTag,
-  expandTable,
+  expandTables,
   isMatchKey,
   resetOrder,
   rulesetEntry,
@@ -56,7 +56,7 @@ let
   actions = import ./actions { inherit lib statement; };
   ruleset = import ./structure/ruleset.nix {
     inherit
-      expandTable
+      expandTables
       lib
       resetOrder
       rulesetEntry

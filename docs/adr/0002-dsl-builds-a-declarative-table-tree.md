@@ -10,6 +10,8 @@ The DSL describes each table as a declarative table tree (options, named objects
 
 Nesting owns scope: an explicit `family`, `table`, `chain`, or `name` that disagrees with the tree position is an error, and callers who need a different scope use explicit commands or raw commands instead.
 
+Multiple Table trees of the same family and name in `dsl.ruleset` merge before expansion, at the first tree's position, so a module can add rules to a base chain that a later tree declares. Rules still follow list order. Merging never crosses a command (built, raw, or spliced from a ruleset), because moving a tree across a command such as `flush.table`, `delete.table`, or `add.rule` would change what the batch does.
+
 ## Evidence
 
 - `d44234d` adds the builder layer as "strictly additive, no schema changes" with byte-identical parity tests; `d858e2c` rewrites it as the declarative tree and fixes the expansion order.

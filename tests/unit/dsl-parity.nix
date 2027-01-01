@@ -31,6 +31,9 @@ let
   pr = parity nftlib.types.ruleset;
   pc = parity nftlib.types.command;
 
+  # An empty string that carries string context, as a derivation's name does.
+  emptyWithContext = builtins.substring 0 0 "${builtins.toFile "x" "y"}";
+
   # The ct keys nft loads only with a direction, by test name suffix. The
   # parse check loads each (tests/fixtures/parse-check.nix).
   ctKeysNeedingDir = {
@@ -2635,6 +2638,1052 @@ in
       }
     ];
   };
+
+  # A name built from a derivation carries string context, which an
+  # attribute name can't.
+  testRulesetExpandsNameWithStringContext =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" ("o" + emptyWithContext) { })
+        (dsl.table "inet" "t" { })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "o";
+            };
+          }
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+        ];
+      };
+  testRulesetMergesNameWithStringContext =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" ("o" + emptyWithContext) { })
+        (dsl.table "inet" "o" { })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "o";
+            };
+          }
+        ];
+      };
+
+  # A repeated flag means the flag once, so these flags don't conflict.
+  testRulesetMergesRepeatedFlags =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "t" {
+          sets.s = {
+            type = "ipv4_addr";
+            flags = [
+              "interval"
+              "interval"
+            ];
+          };
+        })
+        (dsl.table "inet" "t" { sets.s.flags = "interval"; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "t";
+              name = "s";
+              type = "ipv4_addr";
+              flags = [
+                "interval"
+                "interval"
+              ];
+            };
+          }
+        ];
+      };
+
+  # Elements that carry string context or options union like plain ones.
+  testRulesetMergesStructuredElements =
+    let
+      timed = {
+        elem = {
+          val = "10.0.0.2";
+          timeout = 60;
+        };
+      };
+    in
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "t" {
+          sets.s = {
+            type = "ipv4_addr";
+            flags = "timeout";
+            elements = [
+              ("10.0.0.1" + emptyWithContext)
+              timed
+            ];
+          };
+        })
+        (dsl.table "inet" "t" {
+          sets.s.elements = [
+            timed
+            "10.0.0.3"
+            "10.0.0.1"
+          ];
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "t";
+              name = "s";
+              type = "ipv4_addr";
+              flags = "timeout";
+              elem = [
+                "10.0.0.1"
+                timed
+                "10.0.0.3"
+              ];
+            };
+          }
+        ];
+      };
+
+  # Merging Table trees of the same table: a rules-only tree before the
+  # base chain's tree expands once with the base chain first, then rules.
+  testRulesetMergesRulesOnlyBeforeBaseChain =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          chains.input.rules = [ [ dsl.accept ] ];
+        })
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+            policy = "drop";
+          };
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+              policy = "drop";
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { accept = null; } ];
+            };
+          }
+        ];
+      };
+
+  # Reverse order: the base chain's tree before a rules-only tree merges
+  # to the same single table expansion.
+  testRulesetMergesBaseChainBeforeRulesOnly =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+            policy = "drop";
+          };
+        })
+        (dsl.table "inet" "fw" {
+          chains.input.rules = [ [ dsl.accept ] ];
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+              policy = "drop";
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { accept = null; } ];
+            };
+          }
+        ];
+      };
+
+  # Rules concatenate in tree list order across three trees.
+  testRulesetMergesRuleOrderAcrossThreeTrees =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          chains.input.rules = [
+            [
+              (dsl.eq dsl.fields.tcp.dport 22)
+              dsl.accept
+            ]
+          ];
+        })
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+            rules = [
+              [
+                (dsl.eq dsl.fields.tcp.dport 80)
+                dsl.accept
+              ]
+            ];
+          };
+        })
+        (dsl.table "inet" "fw" {
+          chains.input.rules = [ [ dsl.drop ] ];
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [
+                {
+                  match = {
+                    op = "==";
+                    left.payload = {
+                      protocol = "tcp";
+                      field = "dport";
+                    };
+                    right = 22;
+                  };
+                }
+                { accept = null; }
+              ];
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [
+                {
+                  match = {
+                    op = "==";
+                    left.payload = {
+                      protocol = "tcp";
+                      field = "dport";
+                    };
+                    right = 80;
+                  };
+                }
+                { accept = null; }
+              ];
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { drop = null; } ];
+            };
+          }
+        ];
+      };
+
+  # Partial base-chain fields split across trees validate as one merged
+  # base chain, and a Symbolic priority resolves on the merged chain.
+  testRulesetMergesPartialBaseChainFields =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+          };
+        })
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            prio = "filter";
+            policy = "drop";
+          };
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+              policy = "drop";
+            };
+          }
+        ];
+      };
+
+  # Named-object collections union by name, bodies of the same name merge
+  # field by field, and `flags` compares regardless of order and string vs
+  # one-item list.
+  testRulesetMergesNamedObjects =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          flags = "dormant";
+          comment = "main";
+          counters.hits = { };
+          sets.blocked = {
+            type = "ipv4_addr";
+            flags = [
+              "interval"
+              "timeout"
+            ];
+          };
+        })
+        (dsl.table "inet" "fw" {
+          flags = [ "dormant" ];
+          comment = "main";
+          quotas.cap.bytes = 1000;
+          sets.blocked = {
+            flags = [
+              "timeout"
+              "interval"
+            ];
+            timeout = 60;
+          };
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+              flags = "dormant";
+              comment = "main";
+            };
+          }
+          {
+            add.counter = {
+              family = "inet";
+              table = "fw";
+              name = "hits";
+            };
+          }
+          {
+            add.quota = {
+              family = "inet";
+              table = "fw";
+              name = "cap";
+              bytes = 1000;
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "fw";
+              name = "blocked";
+              type = "ipv4_addr";
+              flags = [
+                "interval"
+                "timeout"
+              ];
+              timeout = 60;
+            };
+          }
+        ];
+      };
+
+  # Set and map `elements`, and flowtable and chain `dev`, union without
+  # duplicates in first-seen order; equal `dev` stays as written.
+  testRulesetMergesElementsAndDevUnion =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          sets.allowed = {
+            type = "ipv4_addr";
+            elements = [
+              "10.0.0.1"
+              "10.0.0.2"
+            ];
+          };
+          maps.marks = {
+            type = "ipv4_addr";
+            dataType = "mark";
+            elements = [
+              [
+                "10.0.0.1"
+                1
+              ]
+              [
+                "10.0.0.2"
+                2
+              ]
+            ];
+          };
+          flowtables.ft = {
+            hook = "ingress";
+            prio = 0;
+            dev = "eth0";
+          };
+        })
+        (dsl.table "inet" "fw" {
+          sets.allowed.elements = [
+            "10.0.0.2"
+            "10.0.0.3"
+          ];
+          maps.marks.elements = [
+            [
+              "10.0.0.2"
+              2
+            ]
+            [
+              "10.0.0.3"
+              3
+            ]
+          ];
+          flowtables.ft.dev = [
+            "eth1"
+            "eth0"
+          ];
+        })
+        (dsl.table "netdev" "guard" {
+          chains.ingress = {
+            type = "filter";
+            hook = "ingress";
+            prio = 0;
+            dev = "eth0";
+          };
+          chains.same = {
+            type = "filter";
+            hook = "ingress";
+            prio = 0;
+            dev = "eth0";
+          };
+        })
+        (dsl.table "netdev" "guard" {
+          chains.ingress.dev = "eth1";
+          chains.same.dev = "eth0";
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.flowtable = {
+              family = "inet";
+              table = "fw";
+              name = "ft";
+              hook = "ingress";
+              prio = 0;
+              dev = [
+                "eth0"
+                "eth1"
+              ];
+            };
+          }
+          {
+            add.map = {
+              family = "inet";
+              table = "fw";
+              name = "marks";
+              type = "ipv4_addr";
+              map = "mark";
+              elem = [
+                [
+                  "10.0.0.1"
+                  1
+                ]
+                [
+                  "10.0.0.2"
+                  2
+                ]
+                [
+                  "10.0.0.3"
+                  3
+                ]
+              ];
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "fw";
+              name = "allowed";
+              type = "ipv4_addr";
+              elem = [
+                "10.0.0.1"
+                "10.0.0.2"
+                "10.0.0.3"
+              ];
+            };
+          }
+          {
+            add.table = {
+              family = "netdev";
+              name = "guard";
+            };
+          }
+          {
+            add.chain = {
+              family = "netdev";
+              table = "guard";
+              name = "ingress";
+              type = "filter";
+              hook = "ingress";
+              prio = 0;
+              dev = [
+                "eth0"
+                "eth1"
+              ];
+            };
+          }
+          {
+            add.chain = {
+              family = "netdev";
+              table = "guard";
+              name = "same";
+              type = "filter";
+              hook = "ingress";
+              prio = 0;
+              dev = "eth0";
+            };
+          }
+        ];
+      };
+
+  # A null field counts as unset when merging Table trees.
+  testRulesetMergesNullAsUnset =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" {
+          comment = null;
+          flags = "dormant";
+          chains.input = {
+            policy = null;
+            rules = [ [ dsl.accept ] ];
+          };
+          sets.s = {
+            type = "ipv4_addr";
+            timeout = null;
+            elements = null;
+          };
+        })
+        (dsl.table "inet" "fw" {
+          comment = "merged";
+          flags = null;
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+            policy = "drop";
+          };
+          sets.s = {
+            type = null;
+            timeout = 60;
+            elements = [ "10.0.0.1" ];
+          };
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+              flags = "dormant";
+              comment = "merged";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+              policy = "drop";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "fw";
+              name = "s";
+              type = "ipv4_addr";
+              timeout = 60;
+              elem = [ "10.0.0.1" ];
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { accept = null; } ];
+            };
+          }
+        ];
+      };
+
+  # Trees of other tables (including the same name in another family) are
+  # not barriers; `[ a1 b1 a2 ]` expands `(a1+a2)` at `a1`'s position,
+  # then `b1`.
+  testRulesetMergesAcrossOtherTables =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" { chains.input.rules = [ [ dsl.accept ] ]; })
+        (dsl.table "ip" "fw" { chains.other = { }; })
+        (dsl.table "inet" "fw" {
+          chains.input = {
+            type = "filter";
+            hook = "input";
+            prio = 0;
+          };
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { accept = null; } ];
+            };
+          }
+          {
+            add.table = {
+              family = "ip";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "ip";
+              table = "fw";
+              name = "other";
+            };
+          }
+        ];
+      };
+
+  # Nested lists flatten before merging, and an empty nested list or empty
+  # ruleset contributes no command and is no barrier.
+  testRulesetMergesAcrossNestedListsAndEmptyBarriers =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" { chains.input.rules = [ [ dsl.accept ] ]; })
+        [ [ ] ]
+        (dsl.ruleset [ ])
+        [
+          (dsl.table "inet" "fw" {
+            chains.input = {
+              type = "filter";
+              hook = "input";
+              prio = 0;
+            };
+          })
+        ]
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { accept = null; } ];
+            };
+          }
+        ];
+      };
+
+  # A built command is a barrier: trees on opposite sides do not merge.
+  testRulesetDoesNotMergeAcrossBuiltCommand =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" { chains.a = { }; })
+        (dsl.flush.table {
+          family = "inet";
+          name = "fw";
+        })
+        (dsl.table "inet" "fw" { chains.b = { }; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "a";
+            };
+          }
+          {
+            flush.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "b";
+            };
+          }
+        ];
+      };
+
+  # A raw command is a barrier: trees on opposite sides do not merge.
+  testRulesetDoesNotMergeAcrossRawCommand =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" { chains.a = { }; })
+        {
+          add.rule = {
+            family = "inet";
+            table = "fw";
+            chain = "a";
+            expr = [ { accept = null; } ];
+          };
+        }
+        (dsl.table "inet" "fw" { chains.a.rules = [ [ dsl.drop ] ]; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "a";
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "a";
+              expr = [ { accept = null; } ];
+            };
+          }
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "a";
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "a";
+              expr = [ { drop = null; } ];
+            };
+          }
+        ];
+      };
+
+  # A ruleset already built by `dsl.ruleset` holds commands, not trees, so
+  # its tables do not merge with later trees, and its spliced commands act
+  # as a barrier between earlier and later trees.
+  testRulesetDoesNotMergeAcrossSplicedRuleset =
+    pr
+      (dsl.ruleset [
+        (dsl.ruleset [
+          (dsl.table "inet" "fw" {
+            chains.input = {
+              type = "filter";
+              hook = "input";
+              prio = 0;
+            };
+          })
+        ])
+        (dsl.table "inet" "fw" { chains.input.rules = [ [ dsl.accept ] ]; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+              type = "filter";
+              hook = "input";
+              prio = 0;
+            };
+          }
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "input";
+            };
+          }
+          {
+            add.rule = {
+              family = "inet";
+              table = "fw";
+              chain = "input";
+              expr = [ { accept = null; } ];
+            };
+          }
+        ];
+      };
+
+  # A spliced command from a ruleset between two trees of the same table
+  # is a barrier too.
+  testRulesetDoesNotMergeAcrossSplicedCommandBarrier =
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "fw" { chains.a = { }; })
+        (dsl.ruleset [
+          (dsl.flush.table {
+            family = "inet";
+            name = "fw";
+          })
+        ])
+        (dsl.table "inet" "fw" { chains.b = { }; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "a";
+            };
+          }
+          {
+            flush.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.table = {
+              family = "inet";
+              name = "fw";
+            };
+          }
+          {
+            add.chain = {
+              family = "inet";
+              table = "fw";
+              name = "b";
+            };
+          }
+        ];
+      };
+
+  # A table contributed by a single tree expands unchanged, including
+  # leaving scalar `dev` and resolved Symbolic priority as written.
+  testRulesetSingleTreeUnchanged =
+    pr
+      (dsl.ruleset [
+        (dsl.table "netdev" "guard" {
+          chains.ingress = {
+            type = "filter";
+            hook = "ingress";
+            prio = "filter";
+            dev = "eth0";
+            rules = [ [ dsl.accept ] ];
+          };
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "netdev";
+              name = "guard";
+            };
+          }
+          {
+            add.chain = {
+              family = "netdev";
+              table = "guard";
+              name = "ingress";
+              type = "filter";
+              hook = "ingress";
+              prio = 0;
+              dev = "eth0";
+            };
+          }
+          {
+            add.rule = {
+              family = "netdev";
+              table = "guard";
+              chain = "ingress";
+              expr = [ { accept = null; } ];
+            };
+          }
+        ];
+      };
 
   # Table with an empty `chains` attrset emits only the table-add command.
   testRenderTableEmptyChains = pr (dsl.ruleset [ (dsl.table "inet" "t" { chains = { }; }) ]) {
