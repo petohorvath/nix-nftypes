@@ -1594,6 +1594,7 @@ let
         toTextPretty = nftlib.toTextPretty (dsl.ruleset [ tree ]);
         toTextBlock = nftlib.toTextBlock tree;
         toTextBlockPretty = nftlib.toTextBlockPretty tree;
+        toNixosTable = (nftlib.toNixosTable tree).content;
       };
     in
     lib.mapAttrs' (

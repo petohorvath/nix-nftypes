@@ -1,6 +1,11 @@
-# Shared test helpers. Takes the library under test, `nftlib`, and
-# provides the evaluation and assertion helpers the suites share.
-{ lib, nftlib }:
+# Shared test helpers. Takes the library under test, `nftlib`, and the
+# `nixpkgs` whose NixOS modules are its hosts, and provides the evaluation
+# and assertion helpers the suites share.
+{
+  lib,
+  nftlib,
+  nixpkgs,
+}:
 let
   evalSucceeds = expr: (builtins.tryEval expr).success;
 
@@ -171,6 +176,26 @@ in
         reported = true;
       };
     };
+
+  /*
+    The value of `networking.nftables.tables` once nixpkgs' own nftables
+    module has checked and merged the definition `tables`. The module runs
+    alone: nothing reads the package set or the options of other modules.
+  */
+  nixosNftablesTables =
+    tables:
+    (lib.evalModules {
+      modules = [
+        (nixpkgs.outPath + "/nixos/modules/services/networking/nftables.nix")
+        {
+          _module = {
+            args.pkgs = { };
+            check = false;
+          };
+          networking.nftables = { inherit tables; };
+        }
+      ];
+    }).config.networking.nftables.tables;
 
   # The schema test generator's walk over the option tree; see
   # option-tree.nix.

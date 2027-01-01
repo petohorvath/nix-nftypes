@@ -26,6 +26,7 @@ in
   merged-definitions = import ./merged-definitions.nix testContext;
   module-properties = import ./module-properties.nix testContext;
   named-ref-safety = import ./named-ref-safety.nix testContext;
+  nixos-table = import ./nixos-table.nix testContext;
   parse-check-inputs = import ./parse-check-inputs.nix testContext;
   priority-safety = import ./priority-safety.nix testContext;
   public-surface = import ./public-surface.nix testContext;

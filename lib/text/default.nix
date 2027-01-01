@@ -3,8 +3,10 @@
 
   Imperative entries take only a ruleset
   (`{ nftables = [ <command>, ... ]; }`). The table module (../table.nix)
-  owns toTextBlock* and table-tree validation, and renders its prepared
-  table through `renderTableBlock`, which raises every block-form Refusal.
+  owns toTextBlock*, toNixosTable, and table-tree validation, and renders
+  its prepared table through `renderTableBlock`, which raises every
+  block-form Refusal. `renderTableName` spells the name that toNixosTable
+  returns for the host's wrapper, which block form omits.
 
   Each entry prepares its input once: the imperative entries through
   `prepareRuleset` (lib/prepare-ruleset.nix), as `toJson` does, and
@@ -170,6 +172,19 @@ in
       };
     in
     table: objects.renderTableBlock ctx (clean table);
+
+  /*
+    Spell a table's name as `toText` writes it, for lib/table.nix; not
+    exposed by nftlib. `api` names the renderer in errors. Refuses a
+    keyword or a string unsafe to quote, and quotes any other name that
+    isn't an identifier, which nft then rejects.
+  */
+  renderTableName =
+    api:
+    let
+      inherit (modulesFor api) primitives;
+    in
+    primitives.safeName "identifier" "table name";
 
   # Internals for the test suites, not exposed by nftlib: the dispatch
   # tables and block-form field classification read by the schema↔text

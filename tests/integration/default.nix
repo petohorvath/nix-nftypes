@@ -1,8 +1,8 @@
 /*
   nix-unit entry point for the integration suites, which assert on what
   the probes (../helpers/probes) recorded from the package set's `nft` and
-  the source tooling. Groups each suite's tests under the suite's file
-  name.
+  the source tooling, or on what nixpkgs' NixOS modules evaluate to.
+  Groups each suite's tests under the suite's file name.
 
   `observationPaths` maps each observation name to its probe record; only
   the selected suites' records need to be present. Each suite runs as its
@@ -24,6 +24,7 @@ in
   nftables-roundtrip = import ./nftables-roundtrip.nix testContext;
   nftables-source-provenance = import ./nftables-source-provenance.nix testContext;
   nftables-tooling-selftest = import ./nftables-tooling-selftest.nix testContext;
+  nixos-nftables-module = import ./nixos-nftables-module.nix testContext;
   parse-check = import ./parse-check.nix testContext;
   render-equivalence = import ./render-equivalence.nix testContext;
   text-block = import ./text-block.nix testContext;

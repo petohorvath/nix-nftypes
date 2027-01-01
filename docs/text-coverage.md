@@ -14,12 +14,13 @@ runtime behavior.
 
 ## Render modes
 
-| Function            | Form                                 |
-| ------------------- | ------------------------------------ |
-| `toText`            | compact imperative commands          |
-| `toTextPretty`      | readable imperative commands         |
-| `toTextBlock`       | compact contents of one table block  |
-| `toTextBlockPretty` | readable contents of one table block |
+| Function            | Form                                                         |
+| ------------------- | ------------------------------------------------------------ |
+| `toText`            | compact imperative commands                                  |
+| `toTextPretty`      | readable imperative commands                                 |
+| `toTextBlock`       | compact contents of one table block                          |
+| `toTextBlockPretty` | readable contents of one table block                         |
+| `toNixosTable`      | `toTextBlockPretty`'s text, with the table's family and name |
 
 Imperative output contains commands such as `add table`, `add chain`, and
 `add rule`. The block form takes one Table tree from `dsl.table`, omits the
@@ -32,7 +33,9 @@ no rule position.
 Text's `renderTableBlock` is the one entry point for block form and raises
 every block-form Refusal. Its `blockFields` classifies each field of the
 table, chain, and rule bodies a table tree prepares as rendered, refused,
-supplied by the tree's scope, or rejected by the tree before rendering.
+supplied by the tree's scope, or rejected by the tree before rendering. The
+name that `toNixosTable` returns is for the host's wrapper, not part of block
+form, so `renderTableName` checks it and raises its Refusal.
 
 ## Executable evidence
 
@@ -41,9 +44,11 @@ supplied by the tree's scope, or rejected by the tree before rendering.
 | `nix-unit`: text parity suite            | expected strings for statements, expressions, objects, and commands                                                                                                                                   | any mismatch fails                                                                                                          |
 | `nix-unit`: schema/text drift assertions | every schema statement/expression/object tag has a renderer registration, and block form classifies every table, chain, and rule body field                                                           | missing registration or classification fails                                                                                |
 | `nix-unit`: block parity suite           | 40 exact-output, structure, validation, ordering, rejection, and Refusal assertions through the public table interface                                                                                | any mismatch fails                                                                                                          |
+| `nix-unit`: NixOS table suite            | `toNixosTable`'s output, Refusals, and rejections                                                                                                                                                     | any mismatch fails                                                                                                          |
 | `integration-text-block`                 | 6 table cases in compact and pretty form through `nft -c -f`, including chain/object references and inline/named limits                                                                               | any parse failure fails, as does a missing or unexpected case                                                               |
 | `integration-render-equivalence`         | every Integration case loaded through JSON, compact text, pretty text, and, for a case built from a Table tree, block form, each in its own network namespace, then compared using `nft list ruleset` | a load failure or listing difference fails, as do a missing or unexpected case and a named exclusion that no longer differs |
 | `integration-parse-check`                | every expected string in the text and block parity suites, and every Field leaf rendered as text, through `nft -c -f` with the state it refers to                                                     | a rejection fails unless it's an expected rejection, which must still fail with its error                                   |
+| `integration-nixos-nftables-module`      | a `toNixosTable` value as a table of nixpkgs' own NixOS nftables module, evaluated without `nft`                                                                                                      | a rejected or changed value fails                                                                                           |
 
 Each check uses the `nft` binary of the nixpkgs it evaluates: the locked input
 or one of the project policy's stable and unstable pins.

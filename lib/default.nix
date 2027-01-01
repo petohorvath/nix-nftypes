@@ -194,13 +194,14 @@ in
     type-validation pass for raw attrsets. The block-form entries
     (`toTextBlock` / `toTextBlockPretty`) accept a single `dsl.table`
     value and emit only the contents of that table — no
-    `table <fam> <name> { ... }` wrapper — so a host module like
-    nixpkgs' `networking.nftables.tables.<n>.content` can supply the
-    wrapper itself. Rules render as inline statements inside their
-    parent chain's brace block (vs separate `add rule …` commands).
+    `table <fam> <name> { ... }` wrapper — so a host module can supply the
+    wrapper itself; `toNixosTable` returns `{ family; name; content; }` for
+    nixpkgs' `networking.nftables.tables.<n>`. Rules render as inline
+    statements inside their parent chain's brace block (vs separate
+    `add rule …` commands).
   */
   inherit (text) toText toTextPretty;
-  inherit (tables) toTextBlock toTextBlockPretty;
+  inherit (tables) toNixosTable toTextBlock toTextBlockPretty;
 
   /*
     DSL — path-based field access, top-level operators, Variant

@@ -113,6 +113,7 @@ in
       "dsl"
       "enums"
       "toJson"
+      "toNixosTable"
       "toText"
       "toTextBlock"
       "toTextBlockPretty"

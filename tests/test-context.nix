@@ -9,7 +9,7 @@ let
   inherit (nixpkgs) lib;
   nftlib = import ../lib { inherit lib; };
   tagsOf = import ./helpers/tags-of.nix;
-  helpers = import ./helpers { inherit lib nftlib; };
+  helpers = import ./helpers { inherit lib nftlib nixpkgs; };
 
   nftSafeIfname = import ../lib/nft-safe-ifname.nix { };
   nftSafeScalar = import ../lib/nft-safe-scalar.nix { inherit lib; };
