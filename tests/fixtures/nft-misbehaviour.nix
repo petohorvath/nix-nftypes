@@ -1552,5 +1552,72 @@ in
         meta hour "05:00"-"12:59:59"
       '';
     }
+    # Statement fields nft drops: a log's `snaplen` and `queue-threshold`
+    # without a group, a reject's code without a type, and the part of a
+    # TCP option to reset. The schema rejects each.
+    {
+      name = "statement-fields-ignored-on-json";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables = [
+        { add.table = table; }
+        {
+          add.chain = {
+            family = "inet";
+            table = "t";
+            name = "c";
+          };
+        }
+      ]
+      ++
+        map
+          (statement: {
+            add.rule = {
+              family = "inet";
+              table = "t";
+              chain = "c";
+              expr = [ statement ];
+            };
+          })
+          [
+            { log.snaplen = 64; }
+            {
+              log = {
+                prefix = "x";
+                queue-threshold = 5;
+              };
+            }
+            { reject.expr = "admin-prohibited"; }
+            {
+              reset."tcp option" = {
+                name = "maxseg";
+                field = "size";
+              };
+            }
+            {
+              reset."tcp option" = {
+                base = 2;
+                offset = 16;
+                len = 16;
+              };
+            }
+            { reset."tcp option".name = "sack1"; }
+            { reset."tcp option".name = "sack2"; }
+            { reset."tcp option".name = "sack3"; }
+          ];
+      inspect = ''
+        nft -j list chain inet t c \
+          | jq -c '.nftables[] | select(.rule) | .rule.expr[]'
+      '';
+      misbehaviour = ''
+        {"log":null}
+        {"log":{"prefix":"x"}}
+        {"reject":{"type":"icmpx","expr":"port-unreachable"}}
+        {"reset":{"tcp option":{"name":"maxseg"}}}
+        {"reset":{"tcp option":{"name":"maxseg"}}}
+        {"reset":{"tcp option":{"name":"sack"}}}
+        {"reset":{"tcp option":{"name":"sack"}}}
+        {"reset":{"tcp option":{"name":"sack"}}}
+      '';
+    }
   ];
 }

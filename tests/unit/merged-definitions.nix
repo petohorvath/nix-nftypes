@@ -119,6 +119,33 @@ in
     };
   };
 
+  # A log's group and its snapshot length may come from two modules.
+  testLogGroupAndSnaplenFromTwoModules = {
+    expr = merge types.statement [
+      { log.snaplen = 64; }
+      { log.group = 1; }
+    ];
+    expected.log = {
+      flags = null;
+      group = 1;
+      level = null;
+      prefix = null;
+      queue-threshold = null;
+      snaplen = 64;
+    };
+  };
+
+  testTcpResetAndCodeFromTwoModulesThrows = {
+    expr = merge types.statementBodies.rejectBody [
+      { type = "tcp reset"; }
+      { expr = "admin-prohibited"; }
+    ];
+    expectedError = {
+      type = "ThrownError";
+      msg = "is not of type `reject body whose ICMP code needs the type";
+    };
+  };
+
   testInMatchNonBitmaskFromTwoModulesThrows = {
     expr = merge types.statementBodies.matchBody [
       {

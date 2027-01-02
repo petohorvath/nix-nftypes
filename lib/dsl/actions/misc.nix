@@ -54,9 +54,10 @@ in
 
   /*
     Strip a TCP option from the packet. `e` is the TCP option expression,
-    the only expression nft's reset statement takes. Named like `setStmt`,
-    since `reset` is the command namespace. Returns a reset statement, and
-    throws when `e` is not a TCP option expression.
+    the only expression nft's reset statement takes, without a `field`,
+    bit range, or SACK block, as nft strips the whole option. Named like
+    `setStmt`, since `reset` is the command namespace. Returns a reset
+    statement, and throws when `e` is not a whole TCP option.
   */
   resetStmt = statement.tagged {
     name = "resetStmt";

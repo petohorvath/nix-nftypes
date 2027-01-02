@@ -121,8 +121,8 @@ takes it ([below](#statements)). `ct helper`,
 a Reference: the object's name, such as `"ftp"`, or a map expression that
 selects it. Every stateful statement's Reference, a counter's or a synproxy's
 included, takes only these two forms, so a number or a boolean fails.
-`resetBody` takes only a TCP option, the one expression nft's reset statement
-strips. `jump` and `goto` take `verdictTargetBody`, the same type as
+`resetBody` takes only a whole TCP option, the one expression nft's reset
+statement strips. `jump` and `goto` take `verdictTargetBody`, the same type as
 `types.expressionBodies.verdictTargetBody`. `accept`, `drop`, `continue`,
 `return`, and `notrack` take only `null`, so they have no body there; type
 their body with `types.nullLiteral`.
@@ -518,11 +518,14 @@ forms take `inv` to match once the quota is exceeded. A quota object given
 `reject` takes `{ type?; code?; }`: `type` is the answer, such as `"icmp"`,
 `"icmpv6"`, the family-independent `"icmpx"`, or `"tcp reset"`, and `code` the
 ICMP code, which JSON calls `expr`. `reject { }` sends nft's default answer. A
-TCP reset carries no ICMP code, so `"tcp reset"` with a `code` throws.
+TCP reset carries no ICMP code, so `"tcp reset"` with a `code` throws. nft
+ignores a `code` without a `type`, so that throws too.
 
 `log` writes to a netlink `group` or to the kernel log at a `level` with
 `flags`, not both: nft rejects a `group` beside a `level` or `flags`, and so
-does `log`. A concatenation, `expr.concat`, joins two or more expressions.
+does `log`. `snaplen` and `queueThreshold` need a `group`: nft drops both from
+any other log, so `log` throws. A concatenation, `expr.concat`, joins two or
+more expressions.
 
 The conntrack statements are `ctHelper.ref`, `ctTimeout.ref`, and
 `ctExpectation.ref`, which assign a named ct helper, timeout, or expectation to
@@ -581,8 +584,13 @@ The statement tags named `set`, `map`, and `reset` would collide with the
 `expr.set` and `expr.map` constructors and the `reset.<kind>` command builders,
 so their DSL names are `setStmt`, `mapStmt`, and `resetStmt`. `resetStmt expr`
 strips the TCP option `expr`, the only expression nft's reset statement takes:
-`resetStmt (expr.tcpOption { name = "sack"; })`. Like `flow`, `setStmt` and
-`mapStmt` take the set, map, or flowtable name with or without its leading `@`.
+`resetStmt (expr.tcpOption { name = "sack"; })`. It strips the whole option, so
+an `expr` with a `field`, a bit range, or one SACK block, such as `sack1`,
+throws. Name an option kind that nft has no name for by its number, with an
+empty range:
+`resetStmt (expr.tcpOptionRaw { base = 123; offset = 0; len = 0; })`. Like
+`flow`, `setStmt` and `mapStmt` take the set, map, or flowtable name with or
+without its leading `@`.
 `setStmt` takes the `element` it adds, and `mapStmt` takes the `key` and `data`
 it writes. Their `statements`, a set's or map's `statements`, and `meter`'s
 `statement` take only a Stateful statement, an inline `counter`, `quota`,

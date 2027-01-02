@@ -1188,11 +1188,18 @@ in
       prefix = lib.concatStrings (lib.replicate 127 "a");
     in
     ps (dsl.log { inherit prefix; }) { log = { inherit prefix; }; };
-  testLogQueueThreshold = ps (dsl.log { queueThreshold = 50; }) {
-    log = {
-      "queue-threshold" = 50;
-    };
-  };
+  testLogQueueThreshold =
+    ps
+      (dsl.log {
+        group = 2;
+        queueThreshold = 50;
+      })
+      {
+        log = {
+          group = 2;
+          "queue-threshold" = 50;
+        };
+      };
   testLogGroupSnaplen =
     ps
       (dsl.log {

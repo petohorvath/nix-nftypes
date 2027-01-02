@@ -217,6 +217,7 @@ but loads the same rule:
 | limit `burst = 0`                                                     | no burst: JSON turns a packet burst of 0 into 5, as text does without one                                                  |
 | quota with no `val_unit` or `used_unit`, quota object with no `bytes` | `bytes`, and `0 bytes`                                                                                                     |
 | log `flags`                                                           | one `flags` clause per group, as in `flags tcp sequence,options flags skuid`                                               |
+| reset of a TCP option `{ base = N; offset = 0; len = 0; }`            | `reset tcp option N`                                                                                                       |
 | last `used = -1`, `used = N`                                          | `last used never`, `last used Nms`                                                                                         |
 | exthdr with no `field`                                                | `exthdr frag`                                                                                                              |
 | queue `num` other than a number or range                              | `queue to symhash mod 2`                                                                                                   |

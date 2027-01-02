@@ -666,12 +666,20 @@ let
       };
     });
 
-    # A TCP reset carries no ICMP code: nft rejects one ("No symbol type
-    # information").
+    # A code needs an ICMP type. nft rejects one on a TCP reset ("No symbol
+    # type information"), and ignores one without a type, loading its
+    # default answer.
     rejectBody = orNull (
       internal.discriminatedSubmodule {
-        invariant = body: (body.type or null) != "tcp reset" || (body.expr or null) == null;
-        description = "reject body whose tcp reset has no code";
+        invariant =
+          body:
+          (body.expr or null) == null
+          || builtins.elem (body.type or null) [
+            "icmp"
+            "icmpv6"
+            "icmpx"
+          ];
+        description = "reject body whose ICMP code needs the type `icmp`, `icmpv6`, or `icmpx`";
         options = {
           type = mkOption {
             type = types.nullOr rejectType;
@@ -736,15 +744,21 @@ let
       };
     };
 
-    # nft logs to a group or at a level with flags, not both ("level and
-    # group are mutually exclusive", "flags and group are mutually
-    # exclusive").
+    /*
+      nft logs to a group or at a level with flags, not both ("level and
+      group are mutually exclusive", "flags and group are mutually
+      exclusive"). It sends a snaplen and a queue threshold only with a
+      group, and drops them from any other log.
+    */
     logBody = orNull (
       internal.discriminatedSubmodule {
         invariant =
           body:
-          (body.group or null) == null || ((body.level or null) == null && (body.flags or null) == null);
-        description = "log body whose group excludes level and flags";
+          if (body.group or null) == null then
+            (body.snaplen or null) == null && (body."queue-threshold" or null) == null
+          else
+            (body.level or null) == null && (body.flags or null) == null;
+        description = "log body whose `group` excludes `level` and `flags`, and whose `snaplen` and `queue-threshold` need a `group`";
         options = {
           prefix = mkOption {
             type = types.nullOr logPrefix;
@@ -759,12 +773,12 @@ let
           snaplen = mkOption {
             type = types.nullOr types.ints.unsigned;
             default = null;
-            description = "snaplen";
+            description = "bytes of each packet to log; needs a group";
           };
           "queue-threshold" = mkOption {
             type = types.nullOr types.ints.unsigned;
             default = null;
-            description = "queue threshold";
+            description = "packets to queue before sending; needs a group";
           };
           level = mkOption {
             type = types.nullOr logLevel;
@@ -889,9 +903,31 @@ let
       synproxyInline
     ];
 
-    # reset statement (TCP option strip): nft's parser takes only a tcp
-    # option expression (json_parse_optstrip_stmt).
-    resetBody = expressions.expressionOf [ "tcp option" ];
+    /*
+      reset statement (TCP option strip): nft's parser takes only a tcp
+      option expression (json_parse_optstrip_stmt), and sends the kernel
+      only the option's kind, so a field, a bit range, or one block of
+      `sack` would strip the whole option. nft lists a kind it has no name
+      for as `base` with an empty range. `sack0` is nft's other name for
+      `sack`.
+    */
+    resetBody = taggedUnion {
+      "tcp option" =
+        internal.withInvariant
+          "whole TCP option, with no `field`, bit range, or single SACK block (`sack1` to `sack3`): nft strips the whole option (give a kind without a name as `base`, with `offset` and `len` 0)"
+          (
+            option:
+            (option.field or null) == null
+            && (option.offset or 0) == 0
+            && (option.len or 0) == 0
+            && !(builtins.elem (option.name or null) [
+              "sack1"
+              "sack2"
+              "sack3"
+            ])
+          )
+          expressions.bodiesByTag."tcp option";
+    };
 
     # ct helper, ct timeout, ct expectation, secmark, and tunnel name an
     # object: nft parses each body into an objref statement's expression

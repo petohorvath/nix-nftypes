@@ -35,7 +35,7 @@
       check runs too, once every field has been checked: its error,
       "<prefix>: not of type `<description>'", names the rule the type's
       description states.
-      A tagged union such as `resetStmt`'s `expressionOf [ "tcp option" ]`
+      A tagged union such as `resetStmt`'s, of the one tag `tcp option`,
       has its tags as sub-options and is checked the same way, so its
       errors name the tag, as in `dsl.resetStmt."tcp option"`.
     - other types, such as `nullLiteral` or a Reference: wrap in a

@@ -591,8 +591,17 @@ let
       # quoted string.
       "synproxy name ${renderInnerExpression ctx body}";
 
-  # reset: `reset <expr>` — typically `reset tcp option <name>`.
-  renderReset = ctx: body: "reset ${renderInnerExpression ctx body}";
+  # reset: `reset tcp option <name>`, or `<kind>` for an option without a
+  # name, which nft lists as `base` with an empty range.
+  renderReset =
+    ctx: body:
+    let
+      option = body."tcp option" or { };
+    in
+    if option ? base && option.offset or null == 0 && option.len or null == 0 then
+      "reset tcp option ${safeInteger "tcp option base" option.base}"
+    else
+      "reset ${renderInnerExpression ctx body}";
 
   /*
     secmark / tunnel / ct helper / ct timeout / ct expectation: assign a

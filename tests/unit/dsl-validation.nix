@@ -2696,6 +2696,27 @@ in
     expected = [ ];
   };
 
+  # Fields nft ignores: each error names what the field needs.
+  testLogSnaplenWithoutGroupRejected = {
+    expr = force (dsl.log { snaplen = 64; });
+    expectedError.msg = "nix-nftypes: dsl\\.log: .*`snaplen` and `queue-threshold` need a `group`";
+  };
+  testRejectCodeWithoutTypeRejected = {
+    expr = force (dsl.reject { code = "admin-prohibited"; });
+    expectedError.msg = "nix-nftypes: dsl\\.reject: .*ICMP code needs the type `icmp`, `icmpv6`, or `icmpx`";
+  };
+  testResetStmtTcpOptionFieldRejected = {
+    expr = force (
+      dsl.resetStmt (
+        dsl.expr.tcpOption {
+          name = "maxseg";
+          field = "size";
+        }
+      )
+    );
+    expectedError.msg = "`dsl\\.resetStmt\\.\"tcp option\"' is not of type `whole TCP option";
+  };
+
   # nft's reset statement strips a TCP option and refuses any other
   # expression ("Illegal TCP optstrip argument").
   testResetStmtOtherThanTcpOptionRejected = {
@@ -3619,8 +3640,9 @@ in
     expr = force [
       (dsl.log {
         prefix = "DROP: ";
+        group = 1;
         queueThreshold = 2;
-        group = null;
+        snaplen = null;
       })
       (dsl.snat { port = 80; })
       (dsl.setStmt {
@@ -3633,6 +3655,7 @@ in
       {
         log = {
           prefix = "DROP: ";
+          group = 1;
           queue-threshold = 2;
         };
       }

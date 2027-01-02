@@ -330,6 +330,9 @@ in
     caller's hand-written list, so a changed bound fails a test.
     `requiredByCheck` is whether the body's own check needs the optional
     field, as a FIB lookup needs its flags, also from a hand-written list.
+    `beside` holds the fields that the body's check needs beside this one,
+    as a log's snaplen needs a group, so a value fails only for its own
+    sake.
 
     - wrongType: the body with the field set to a wrong value is
       rejected (for a tag: the tag with a wrong body).
@@ -343,12 +346,13 @@ in
       option,
       range ? null,
       requiredByCheck ? false,
+      beside ? { },
       type,
       ...
     }:
     let
       isTag = type.name == "attrTag";
-      base = if isTag then { } else bodyWithout type null;
+      base = if isTag then { } else bodyWithout type null // beside;
       withValue = value: base // { ${field} = value; };
       accepts = value: {
         expr = validates type (withValue value);
