@@ -227,10 +227,15 @@ but loads the same rule:
 | snat or dnat with `family` and `port` but no `addr`                   | `snat to :80`: nft's text takes no family there, and JSON loads the table's family, in an inet table for either NAT family |
 | NAT `flags` with `netmap`                                             | `snat ip prefix to 10.0.0.0/24`                                                                                            |
 | NAT `type_flags` with `concat`                                        | `snat ip addr . port to …`                                                                                                 |
-| NAT `type_flags` `prefix` or `interval`                               | nothing: `prefix` only changes nft's listing, and nft derives `interval` from the map                                      |
+| NAT `type_flags` `prefix` or `interval`                               | nothing: `prefix` only changes nft's listing, and nft derives `interval` from the map's ranges                             |
 | a negative integer                                                    | quoted, `"-1"`, the symbol JSON loads                                                                                      |
 | a list of flags                                                       | `fin \| psh \| urg`, in parentheses inside an operation, or `fin, psh, urg` as the right side of a match                   |
 | the `ct event` flags `mark`, `helper`, and `secmark`                  | quoted, `"mark"`, as they are keywords in text; refused in `add element`, which has no type                                |
+
+The `interval` row has one exception: on a map named by reference whose data is
+an `addr . port` concatenation without a range, JSON misloads the flag, as
+[spec-coverage.md](spec-coverage.md#2-schema-intentionally-more-permissive)
+describes, and text loads the rule without it.
 
 The text renderer refuses the values that nft's text grammar can't spell with
 their JSON meaning, and names the field:

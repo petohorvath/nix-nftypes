@@ -344,14 +344,49 @@ let
   orNull = types.either nullLiteral;
 
   # A translation body that names an address or a port: nft refuses an
-  # empty tproxy, and the kernel an snat or dnat with neither.
+  # empty tproxy, and the kernel an snat or dnat with neither. `rule` is a
+  # further rule on the body, which `ruleDescription` adds to the error.
   addressOrPort =
-    name: options:
+    {
+      name,
+      rule ? _: true,
+      ruleDescription ? "",
+    }:
+    options:
     internal.discriminatedSubmodule {
       inherit options;
-      invariant = body: (body.addr or null) != null || (body.port or null) != null;
-      description = "${name} body with addr or port";
+      invariant = body: ((body.addr or null) != null || (body.port or null) != null) && rule body;
+      description = "${name} body with addr or port${ruleDescription}";
     };
+
+  # Whether `addr` is a lookup in an anonymous map that maps to a
+  # concatenation, such as `{ 10.0.0.1 : 192.0.2.1 . 80 }`.
+  mapsToConcatenation =
+    addr:
+    let
+      data = if tagOf addr == "map" then addr.map.data or null else null;
+      mapsPair =
+        element: builtins.isList element && element != [ ] && tagOf (lib.last element) == "concat";
+    in
+    tagOf data == "set" && lib.any mapsPair (lib.toList data.set);
+
+  /*
+    Whether an snat or dnat gives the `interval` type flag for an address
+    concatenated with a port: beside the `concat` flag, or on a map to
+    such pairs, for which nft sets `concat` itself. nft sets `interval`
+    too when the map's data holds a range, and keeps a given one when it
+    holds none: an IPv4 rule then loads with the port as the end of an
+    address range and translates no port (a Known difference, ADR 0010),
+    and an IPv6 rule fails to load. A map named by reference doesn't show
+    its data, so only the flags are checked there.
+  */
+  isIntervalOnConcatenation =
+    body:
+    let
+      hasTypeFlag =
+        flag: (body.type_flags or null) != null && builtins.elem flag (lib.toList body.type_flags);
+    in
+    hasTypeFlag "interval" && (hasTypeFlag "concat" || mapsToConcatenation (body.addr or null));
 
   # The inline forms of the stateful statements; their bodies below add
   # the reference forms, and `statefulBodiesByTag` holds these alone.
@@ -634,35 +669,42 @@ let
       };
     };
 
-    natBody = addressOrPort "snat/dnat" {
-      addr = mkOption {
-        type = types.nullOr expr;
-        default = null;
-        description = "address to translate to";
-      };
-      family = mkOption {
-        type = types.nullOr ipFamily;
-        default = null;
-        description = "family of addr (required in inet)";
-      };
-      port = mkOption {
-        type = types.nullOr expr;
-        default = null;
-        description = "port to translate to";
-      };
-      flags = mkOption {
-        type = types.nullOr (listOrSingleton natFlag);
-        default = null;
-        description = ''
-          NAT mapping flags (random/fully-random/persistent/netmap)
-        '';
-      };
-      type_flags = mkOption {
-        type = types.nullOr (listOrSingleton natTypeFlag);
-        default = null;
-        description = "NAT range semantics (interval/prefix/concat)";
-      };
-    };
+    natBody =
+      addressOrPort
+        {
+          name = "snat/dnat";
+          rule = body: !isIntervalOnConcatenation body;
+          ruleDescription = ", and with no `interval` type flag for a concatenation (leave it out: nft derives it from a map's ranges)";
+        }
+        {
+          addr = mkOption {
+            type = types.nullOr expr;
+            default = null;
+            description = "address to translate to";
+          };
+          family = mkOption {
+            type = types.nullOr ipFamily;
+            default = null;
+            description = "family of addr (required in inet)";
+          };
+          port = mkOption {
+            type = types.nullOr expr;
+            default = null;
+            description = "port to translate to";
+          };
+          flags = mkOption {
+            type = types.nullOr (listOrSingleton natFlag);
+            default = null;
+            description = ''
+              NAT mapping flags (random/fully-random/persistent/netmap)
+            '';
+          };
+          type_flags = mkOption {
+            type = types.nullOr (listOrSingleton natTypeFlag);
+            default = null;
+            description = "NAT range semantics (interval/prefix/concat)";
+          };
+        };
 
     masqueradeBody = orNull (submodule {
       options = {
@@ -889,7 +931,7 @@ let
       };
     };
 
-    tproxyBody = addressOrPort "tproxy" {
+    tproxyBody = addressOrPort { name = "tproxy"; } {
       family = mkOption {
         type = types.nullOr ipFamily;
         default = null;

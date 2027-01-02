@@ -302,8 +302,9 @@ let
       after it in place of `netmap`, and takes no port, so it goes alone;
     - the `concat` type flag is `<family> addr . port to`;
     - the `prefix` type flag only changes how nft lists the statement, and
-      nft derives `interval` from the map in text as in JSON, so neither
-      is written.
+      nft derives `interval` from the map's ranges, so neither is written.
+      JSON also takes an `interval` that the map doesn't call for, and
+      misreads a concatenation with it; the schema rejects that.
     Without an address, nft's text takes no family (`snat ip to :80` is a
     syntax error), and nft's JSON parser loads the table's: it ignores the
     family in an inet table, and fails on another one in an ip or ip6
