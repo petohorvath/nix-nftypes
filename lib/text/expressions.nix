@@ -50,6 +50,55 @@ let
     ">>" = 4;
   };
 
+  # The strings nft's JSON parser reads as numbers wherever an expression
+  # goes (constant_tbl in json_parse_constant), as its text does when they
+  # are bare: the protocols it has a keyword for, and an icmp type.
+  constantWords = [
+    "tcp"
+    "udp"
+    "udplite"
+    "esp"
+    "ah"
+    "icmp"
+    "icmpv6"
+    "comp"
+    "dccp"
+    "sctp"
+    "redirect"
+  ];
+
+  isConstantWord = v: builtins.elem v constantWords;
+
+  # The keywords nft's text takes as a value in a value to set, and on the
+  # right of a match (keyword_expr and boolean_expr in src/parser_bison.y).
+  symbolWords = [
+    "arp"
+    "destroy"
+    "dnat"
+    "ecn"
+    "ether"
+    "exists"
+    "ip"
+    "ip6"
+    "last"
+    "missing"
+    "reset"
+    "snat"
+    "vlan"
+  ];
+
+  # Those it takes on the right of a match and in a set (primary_rhs_expr).
+  rightWords =
+    symbolWords
+    ++ constantWords
+    ++ [
+      "gre"
+      "igmp"
+    ];
+
+  # Whether nft's text reads `s` as a keyword that is none of `valueWords`.
+  isSyntaxWord = valueWords: s: primitives.isKeyword s && !(builtins.elem s valueWords);
+
   # Render a numeric/string/bool atom.
   renderScalar =
     v:
@@ -82,6 +131,9 @@ let
             value = v;
           }
           "refusing to render a scalar string at expression position that nft's lexer doesn't read as one token: a name, optionally with a trailing `*`, a number, a time, a class id, an IPv4, IPv6 or MAC address, or `*`. The renderer emits the value verbatim, and the lexer ends a token at the first byte that can't continue it, so the rest would load as further nft syntax: conditions, a verdict or whole commands. Write an operation as an expression, such as `dsl.expr.bitOr` builds."
+      # One token can still be a keyword that starts other syntax.
+      else if isSyntaxWord rightWords v then
+        primitives.refuseKeywordValue "expression" v
       else
         v
     else
@@ -149,25 +201,6 @@ let
       rendered = lib.concatStringsSep " ${op} " (lib.imap0 renderAt xs);
     in
     if myPrec < ctx.parentPrec then "(${rendered})" else rendered;
-
-  # The strings nft's JSON parser reads as numbers wherever an expression
-  # goes (constant_tbl in json_parse_constant), as its text does when they
-  # are bare: the protocols it has a keyword for, and an icmp type.
-  constantWords = [
-    "tcp"
-    "udp"
-    "udplite"
-    "esp"
-    "ah"
-    "icmp"
-    "icmpv6"
-    "comp"
-    "dccp"
-    "sctp"
-    "redirect"
-  ];
-
-  isConstantWord = v: builtins.elem v constantWords;
 
   # ---- bare lists -------------------------------------------------------
 
@@ -308,9 +341,15 @@ let
     concatenation component: how that component's strings are quoted (see
     `quoterOfExpression`), or null, and whether its type is a bitmask.
     `lists`, by default `"value"`, says where a bitmask component takes a
-    bare list (see `renderBitmaskIn`).
+    bare list (see `renderBitmaskIn`). `valueWords` are the
+    keywords that nft's text takes as a value there, and `operandWords` those
+    it takes as a later operand of an operation there.
   */
-  slotOf = field: shape: { inherit field shape; };
+  slotOf = field: shape: {
+    inherit field shape;
+    valueWords = rightWords;
+    operandWords = rightWords;
+  };
 
   # A slot the renderer knows nothing about: every value is an expression,
   # and a string must be one nft's lexer reads as written, since the
@@ -318,6 +357,12 @@ let
   unidentifiedSlot = field: slotOf field [ plainComponent ] // { identified = false; };
 
   plainSlot = unidentifiedSlot "expression";
+
+  # The slot of a statement's key or data, where nft's text takes an
+  # expression (concat_expr in src/parser_bison.y). No keyword is a value
+  # there, as `skuid` selects the socket's user, but a later operand can be
+  # one, as in `tcp flags & ecn`.
+  statementSlot = field: slotOf field [ plainComponent ] // { valueWords = [ ]; };
 
   # The slot of the values an expression is compared with or keyed by.
   slotOfExpression =
@@ -384,12 +429,52 @@ let
       lib.optional (builtins.isString v) v;
 
   /*
+    The strings in a value of `slot` that text writes bare and nft's text
+    reads as a keyword, but as no value there. An operation's operands after
+    the first take the slot's `operandWords`. An operation with a quoter
+    quotes all but its constant words, and a value of a bitmask type
+    (`bitmask`), or an operation on one, quotes the `keywordFlags`.
+  */
+  syntaxWordsIn =
+    slot: bitmask:
+    let
+      isBareFlag = s: !(builtins.elem s keywordFlags);
+      wordsIn =
+        isBare: valueWords: v:
+        let
+          operands = operandsOf v;
+          isBareOperand =
+            if bitmask || isBitmaskExpression v then
+              isBareFlag
+            else if quoterOfExpression v != null then
+              isConstantWord
+            else
+              isBare;
+        in
+        if isConcat v then
+          lib.concatMap (wordsIn isBare valueWords) v.concat
+        else if builtins.isList v then
+          lib.concatMap (wordsIn isBare valueWords) v
+        else if isRange v then
+          lib.concatMap (wordsIn isBare valueWords) v.range
+        else if isPrefix v then
+          wordsIn isBare valueWords (v.prefix.addr or null)
+        else if operands != [ ] then
+          wordsIn isBareOperand valueWords (builtins.head operands)
+          ++ lib.concatMap (wordsIn isBareOperand slot.operandWords) (builtins.tail operands)
+        else
+          lib.optional (builtins.isString v && isBare v && isSyntaxWord valueWords v) v;
+    in
+    wordsIn (if bitmask then isBareFlag else _: true) slot.valueWords;
+
+  /*
     A value of `slot` that isn't quoted. A bare string with a `/`, but a
     `@name` reference, would load as a prefix, and one such as `1000-2000`
-    as a range, so each is refused. In an unidentified slot, so is a string
-    nft's lexer reads as something else; a `@name` reference takes the
-    checks of its writer instead. `bitmask` says whether the value's type
-    is a bitmask, the only one that takes a bare list.
+    as a range, so each is refused, as is a keyword that is no value in the
+    slot. In an unidentified slot, so is a string nft's lexer reads as
+    something else; a `@name` reference takes the checks of its writer
+    instead. `bitmask` says whether the value's type is a bitmask, the only
+    one that takes a bare list.
   */
   renderUnquotedIn =
     slot: bitmask: ctx: v:
@@ -397,6 +482,7 @@ let
       misreadString = lib.findFirst (s: !(lib.hasPrefix "@" s || nftSafeScalar.isSymbol s)) null (
         literalStrings v
       );
+      syntaxWords = syntaxWordsIn slot bitmask v;
     in
     if builtins.isString v && !(lib.hasPrefix "@" v) && lib.hasInfix "/" v then
       primitives.refuseBarePrefix slot.field v
@@ -404,6 +490,8 @@ let
       primitives.refuseBareRange slot.field v
     else if !(slot.identified or true) && misreadString != null then
       primitives.refuseUnidentified slot.field misreadString
+    else if syntaxWords != [ ] then
+      primitives.refuseKeywordValue slot.field (builtins.head syntaxWords)
     else if bitmask then
       renderBitmaskIn (slot.lists or "value") slot.field ctx v
     else if builtins.isList v then
@@ -478,18 +566,28 @@ let
 
   renderSet = renderSetIn plainSlot plainSlot;
 
-  # The right side of a match or mangle, or the map of a lookup, whose left
-  # side or key is `left`: a value, or an anonymous set or map of values,
-  # of the slot `left` gives.
-  renderRightOf =
-    field: left: ctx: v:
-    let
-      slot = slotOfExpression field left;
-    in
+  # A value, or an anonymous set or map of values, of `slot`.
+  renderRightIn =
+    slot: ctx: v:
     if builtins.isAttrs v && builtins.attrNames v == [ "set" ] then
       renderSetIn slot plainSlot ctx v.set
     else
       renderValueIn slot ctx v;
+
+  # The right side of a match, or the map of a lookup, whose left side or
+  # key is `left`, of the slot `left` gives.
+  renderRightOf = field: left: renderRightIn (slotOfExpression field left);
+
+  # The value a mangle sets `key` to.
+  renderMangleValue =
+    key:
+    renderRightIn (
+      slotOfExpression "mangle value" key
+      // {
+        valueWords = symbolWords;
+        operandWords = symbolWords;
+      }
+    );
 
   /*
     The right side of a match. Text has a list expression in this position
@@ -519,7 +617,7 @@ let
   renderMapLookup =
     ctx:
     { key, data }:
-    "${renderExpression (resetPrec ctx) key} map ${
+    "${renderStatementValue "map lookup key" ctx key} map ${
       renderRightOf "map lookup key" key (resetPrec ctx) data
     }";
 
@@ -700,7 +798,9 @@ let
   renderJhash =
     ctx: body:
     let
-      base = "jhash ${renderExpression (resetPrec ctx) body.expr} mod ${safeInteger "jhash mod" body.mod}";
+      base = "jhash ${
+        renderStatementValue "jhash expr" ctx body.expr
+      } mod ${safeInteger "jhash mod" body.mod}";
     in
     base
     + lib.optionalString ((body.seed or null) != null) " seed ${safeInteger "jhash seed" body.seed}"
@@ -888,6 +988,18 @@ let
     else
       renderValueIn slot ctx v;
 
+  # The key or data of a statement, such as the element a set statement
+  # adds, the key of a map lookup, or the input of a hash.
+  # A bare string may be one nft misreads, such as `010`, but not in an
+  # `elem` wrapper, which `renderElem` refuses it in.
+  renderStatementValue =
+    field: ctx: v:
+    let
+      isWrapped = builtins.isAttrs v && builtins.attrNames v == [ "elem" ];
+      slot = statementSlot field // lib.optionalAttrs isWrapped { identified = false; };
+    in
+    renderElementKeyIn slot (resetPrec ctx) v;
+
   # The value of an `add element` command, whose set type the renderer
   # can't see.
   renderElementCommandValue = renderSetElementIn (unidentifiedSlot "element") (
@@ -928,9 +1040,11 @@ in
     renderExpression
     renderGoto
     renderJump
+    renderMangleValue
     renderMatchRight
     renderRightOf
     renderSetElementIn
+    renderStatementValue
     renderVerdict
     slotOfDatatype
     ;

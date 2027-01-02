@@ -41,6 +41,7 @@
   "ifname-quoting-typeof"
   "inet-ct-objects"
   "inline-and-named-limits"
+  "keyword-values"
   "limit-and-quota-spellings"
   "list-commands"
   "list-ruleset"

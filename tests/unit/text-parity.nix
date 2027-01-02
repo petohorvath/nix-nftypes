@@ -4143,7 +4143,7 @@ in
         };
       }
     ];
-    expectedError.msg = helpers.refusals.noTextSpelling "expression";
+    expectedError.msg = helpers.refusals.noTextSpelling "set elem";
   };
 
   # An empty bare list has no text spelling: JSON evaluates it to zero of

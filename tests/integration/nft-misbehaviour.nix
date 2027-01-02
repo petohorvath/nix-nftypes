@@ -68,7 +68,10 @@ lib.listToAttrs (
       "hour-datatype-fails-in-text"
       "in-match-loads-exact-comparison"
       "integer-strings-misread-in-text"
+      "keyword-element-loads-as-selector-in-text"
       "keyword-map-name-fails-in-text"
+      "keyword-mark-value-loads-as-selector-in-text"
+      "keyword-vmap-key-loads-as-selector-in-text"
       "list-ct-expectation-lists-table"
       "list-ct-timeout-aborts"
       "list-tunnel-aborts"
@@ -79,7 +82,9 @@ lib.listToAttrs (
       "payload-l4proto-loads-header-field"
       "reset-before-another-command-resets-nothing"
       "reset-runs-only-the-last"
+      "secpath-mark-value-loads-as-selector-in-text"
       "set-comment-ignored-on-json"
+      "set-flag-loads-as-assignment-in-text"
       "tunnel-dport-loads-as-sport"
     ];
   };

@@ -107,8 +107,8 @@ nftables 1.1.6 and 1.1.7 decide them:
 
 The `*-fails-in-text` cases of `integration-nft-misbehaviour` assert that nft
 still rejects a keyword as a map name, as a counter name, after `@`, as a
-datatype, and as a mark to set, so a fixed nft fails them and the refusal can be
-lifted.
+datatype, and `tcp` as a mark to set, so a fixed nft fails them and the refusal
+can be lifted.
 
 The name in a `@name` reference must also be one that nft's lexer reads as one
 name: a letter, `_`, or `.`, then letters, digits, `/`, `-`, `_`, and `.`. The
@@ -228,7 +228,7 @@ but loads the same rule:
 | NAT `type_flags` `prefix` or `interval`                               | nothing: `prefix` only changes nft's listing, and nft derives `interval` from the map                                      |
 | a negative integer                                                    | quoted, `"-1"`, the symbol JSON loads                                                                                      |
 | a list of flags                                                       | `fin \| psh \| urg`, in parentheses inside an operation, or `fin, psh, urg` as the right side of a match                   |
-| the `ct event` flags `mark`, `helper`, and `secmark`                  | quoted, `"mark"`, as they are keywords in text; bare in `add element`, which nft rejects                                   |
+| the `ct event` flags `mark`, `helper`, and `secmark`                  | quoted, `"mark"`, as they are keywords in text; refused in `add element`, which has no type                                |
 
 The text renderer refuses the values that nft's text grammar can't spell with
 their JSON meaning, and names the field:
@@ -382,9 +382,10 @@ nft's JSON parser reads the protocol names `tcp`, `udp`, `udplite`, `esp`, `ah`,
 numbers, and so does its text when they are bare. Text handles them by
 position:
 
-- For an expression or datatype whose value is no string, and in an operation,
-  text writes the word bare, so `ether saddr & tcp` loads 6 as JSON does, and
-  nft rejects `meta priority tcp` as it rejects the JSON. Quoted,
+- On the right of a match and in the elements of a set or map, for an expression
+  or datatype whose value is no string, and in an operation outside a value to
+  set, text writes the word bare, so `ether saddr & tcp` loads 6 as JSON does,
+  and nft rejects `meta priority tcp` as it rejects the JSON. Quoted,
   `meta priority "tcp"` loaded as `none`.
 - As an interface name, a link kind, a `ct helper`, or an `osf` value, text
   quotes it and loads the string as written. JSON rejects it, or loads the
@@ -392,11 +393,46 @@ position:
 - In a value to set, as in `meta mark set tcp`, nft's text fails to parse the
   word, where JSON loads the number, so the renderer refuses it and names the
   field (`mangle value`). Give the number as an integer.
+- As the whole key or data of a statement, as in `add @s { tcp }`, or its first
+  operand, text refuses the word the same way (`set elem`).
+
+Any other keyword of nft's lexer is a value only in some positions. Elsewhere it
+starts other syntax: `meta mark set skuid` sets the mark to the socket's user,
+and the match `ct mark set` turns into an assignment. Text refuses a string that
+is a keyword where it would stand bare, unless nft takes the keyword as a value
+there, and names the field (`match right`):
+
+| Position                                                                                                              | Keywords that render                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| the right of a match, and an element of a set or map                                                                  | those of the next row, the protocol names above, `gre`, `igmp`, and `redirect`                                  |
+| a value to set (`mangle value`)                                                                                       | `arp`, `destroy`, `dnat`, `ecn`, `ether`, `exists`, `ip`, `ip6`, `last`, `missing`, `reset`, `snat`, and `vlan` |
+| the `elem` and `data` of a `set` or `map` statement, the key of a vmap, meter, or map lookup, and the input of a hash | none                                                                                                            |
+
+The last row is for a whole value and the first operand of an operation. A later
+operand takes the words of the first row, as in `tcp flags & ecn vmap …`. In a
+map lookup inside a value to set or a NAT address, nft's text fails to parse the
+protocol names there too.
+
+The keywords are those of every scanner state in `lib/text/keywords.nix`, and
+`secpath`, which `meta mark set secpath` reads as `meta ipsec`. Where text
+quotes the string, as in `meta iifkind "set"`, a keyword is an ordinary string.
+In any other position, such as a NAT address, text refuses the keywords that the
+first row leaves out, and nft fails to parse some of that row's.
+
+A keyword that renders can still load where JSON fails: JSON rejects the strings
+`exists` and `missing`, and text loads them as 1 and 0, a mark's included.
+
+JSON can load a word that text refuses, such as the service `time` as the port
+37, or the flag `offload` in `ct status offload`: give the number as an integer,
+or use `toJson`. The `*-loads-as-*-in-text` cases of
+`integration-nft-misbehaviour` assert that nft still loads such a word as an
+assignment or a selector, and the `keyword-values` Integration case loads words
+that render.
 
 A literal element of a `set` or `map` statement, as in `add @s { 010 }`, still
 renders bare, because the statement doesn't carry its set's type: a string such
-as `010` loads as 8 into a set of type `uid`, where JSON loads 10, and nft's
-text fails to parse `tcp` or `redirect` there. Give a number as an integer.
+as `010` loads as 8 into a set of type `uid`, where JSON loads 10. Give a number
+as an integer.
 
 An interface name needs only the quoted-string rules and the kernel's own name
 rules: 1 to 15 bytes, not `.` or `..`, and no `/`, `:`, or whitespace. The
