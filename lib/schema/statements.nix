@@ -2,7 +2,7 @@
   The statement schema. `readBack` builds the statements Read-back lists,
   over `expressions` that do the same: they add `xt`, which nft lists for
   a rule an xtables tool added but its JSON parser rejects as input, and
-  they accept the `in` matches that only a listing holds.
+  they accept the `in` and `meta hour` matches that only a listing holds.
 */
 {
   lib,
@@ -67,10 +67,14 @@ let
     "tunnel"
   ];
 
-  binaryOperatorTags = [
+  # The operators that keep the datatype of their first operand.
+  bitwiseTags = [
     "|"
     "^"
     "&"
+  ];
+
+  binaryOperatorTags = bitwiseTags ++ [
     "<<"
     ">>"
   ];
@@ -165,11 +169,29 @@ let
     in
     tag == "range" || tag == "prefix";
 
+  isMetaHour = v: tagOf v == "meta" && (v.meta.key or null) == "hour";
+
   # nft lists a cross-day `meta hour` range with `op = "in"`
   # (`src/netlink_delinearize.c`), and accepts `op = "in"` for any
   # `meta hour` range as a range match.
-  isMetaHourRange =
-    left: right: tagOf left == "meta" && (left.meta.key or null) == "hour" && tagOf right == "range";
+  isMetaHourRange = left: right: isMetaHour left && tagOf right == "range";
+
+  # Whether nft reads a value compared with `v` as an hour: `v` is `meta
+  # hour`, or an `&`, `|`, or `^` on it, which keeps the datatype of its
+  # first operand. A shift yields an integer.
+  comparesHour =
+    v:
+    let
+      tag = tagOf v;
+      body = v.${tag};
+    in
+    isMetaHour v
+    || (
+      builtins.elem tag bitwiseTags
+      && builtins.isList body
+      && body != [ ]
+      && comparesHour (builtins.head body)
+    );
 
   /*
     How many bare bitmask keys `v` holds as operands of `&`, `|`, and `^`,
@@ -182,13 +204,7 @@ let
     in
     if isBitmaskKey v then
       1
-    else if
-      builtins.elem tag [
-        "&"
-        "|"
-        "^"
-      ]
-    then
+    else if builtins.elem tag bitwiseTags then
       lib.foldl' (count: operand: count + countBitmaskKeys operand) 0 (lib.toList v.${tag})
     else
       0;
@@ -217,6 +233,26 @@ let
     isSet right
     || isMetaHourRange left right
     || (!(isRangeOrPrefix right) && (isBitmaskKey left || (readBack && countBitmaskKeys left >= 2)));
+
+  /*
+    Whether a match with `op` compares hours in order. nft subtracts the host's
+    UTC offset from a clock time, modulo one day (`hour_type_parse` in
+    src/meta.c), and corrects the wrap past midnight only for a range on
+    bare `meta hour` (src/evaluate.c). So at UTC+1 `meta hour < "08:00"`
+    loads as 00:00 to 07:00 UTC, which leaves out the hour from local
+    midnight (a Known difference, ADR 0010). A number of seconds loads as
+    seconds of the UTC day, which is no hour of the host's either. nft
+    lists such a match, so Read-back takes it.
+  */
+  isOrderedHourMatch =
+    op: left:
+    builtins.elem op [
+      "<"
+      ">"
+      "<="
+      ">="
+    ]
+    && comparesHour left;
 
   # Its own name, as the generated schema tests read a type's name to
   # build a value it takes: a string, which `expr`'s name gives, isn't a
@@ -454,8 +490,14 @@ let
 
     matchBody = internal.discriminatedSubmodule {
       invariant =
-        body: (body.op or null) != "in" || isValidInMatch (body.left or null) (body.right or null);
-      description = "match body whose `in` operator tests a bare bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or `ct event`) against flags, matches a set or set reference, or matches a `meta hour` range; for any other key or a masked left side, write `op = \"!=\"` with `left = { \"&\" = [ key flags ]; }` and `right = 0` (or `ne (expr.bitAnd key flags) 0` in the DSL, combining several flags with `expr.bitOr`; for `ct label`, test bare `ct label` directly since nft reads `0` as bit 0)";
+        body:
+        let
+          op = body.op or null;
+          left = body.left or null;
+        in
+        (op != "in" || isValidInMatch left (body.right or null))
+        && (readBack || !(isOrderedHourMatch op left));
+      description = "match body that compares `meta hour` with no `<`, `>`, `<=`, or `>=`, which cover other hours on a host outside UTC (write a range, as in `eq fields.meta.hour (expr.range \"00:00\" \"07:59:59\")`), and whose `in` operator tests a bare bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or `ct event`) against flags, matches a set or set reference, or matches a `meta hour` range; for any other key or a masked left side, write `op = \"!=\"` with `left = { \"&\" = [ key flags ]; }` and `right = 0` (or `ne (expr.bitAnd key flags) 0` in the DSL, combining several flags with `expr.bitOr`; for `ct label`, test bare `ct label` directly since nft reads `0` as bit 0)";
       options = {
         left = mkOption {
           type = matchLeft;
@@ -890,9 +932,14 @@ in
 {
   inherit (bodies) bodiesByTag statement statementOf;
   inherit statefulBodiesByTag statefulStatement;
-  # The DSL's match operators tell swapped matches, sets, and ranges or
-  # prefixes apart with these.
-  inherit isKeySide isRangeOrPrefix isSet;
+  # The DSL's match operators tell swapped matches, sets, ranges or
+  # prefixes, and comparisons of hours apart with these.
+  inherit
+    comparesHour
+    isKeySide
+    isRangeOrPrefix
+    isSet
+    ;
   all = removeAttrs bodies [
     "bodiesByTag"
     "statement"

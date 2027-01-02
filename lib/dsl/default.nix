@@ -10,6 +10,7 @@
       internal/rename.nix)
 */
 {
+  comparesHour,
   compatibility,
   deleteBodiesByTag,
   enums,
@@ -46,6 +47,7 @@ let
   fields = import ./fields { inherit enums lib; };
   ops = import ./ops.nix {
     inherit
+      comparesHour
       isMatchKey
       isRangeOrPrefix
       isSet

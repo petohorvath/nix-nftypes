@@ -75,6 +75,7 @@ lib.listToAttrs (
       "listed-meter-rejected-on-json"
       "match-right-element-aborts"
       "number-reference-loads-as-name"
+      "ordered-meta-hour-wraps-at-utc-midnight"
       "payload-l4proto-loads-header-field"
       "reset-before-another-command-resets-nothing"
       "reset-runs-only-the-last"

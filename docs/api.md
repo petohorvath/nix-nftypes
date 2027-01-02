@@ -324,6 +324,21 @@ writes both `eq` and `inSet` as `==` and `ne` and `notInSet` as `!=`. So `eq`
 with a set throws and points to `inSet`, as `ne` does to `notInSet`, and
 `inSet` with one value throws and points to `eq`, as `notInSet` does to `ne`.
 
+`lt`, `gt`, `le`, and `ge` throw for `meta.hour`, or an `expr.bitAnd`, `bitOr`,
+or `bitXor` on it, and point to `eq` with a range, and the schema rejects the
+raw match. nft converts an hour such as `"08:00"` to UTC and corrects the wrap
+past midnight only for a range on bare `meta hour`, so on a host at UTC+1 `meta
+hour < "08:00"` leaves out the hour from local midnight. A number counts
+seconds of the UTC day, unconverted, and is rejected too. Write the other end
+of the day out:
+
+- before 08:00: `eq meta.hour (expr.range "00:00" "07:59:59")`;
+- from 20:00 on: `eq meta.hour (expr.range "20:00" "23:59:59")`.
+
+Where nft corrects the wrap, it leaves out the first and the last second of the
+range. nft lists an ordering comparison that a ruleset from elsewhere holds, so
+a listed rule may hold one.
+
 For a raw `op = "in"` match, the schema accepts a bare bitmask key against
 flags, a set or set reference on the right, and a `meta hour` range (which nft
 lists with `op = "in"` in Read-back). Any other input `op = "in"` match is
