@@ -5050,4 +5050,151 @@ textDriftTests
       msg = "ne \\(expr\\.bitAnd key flags\\) 0";
     };
   };
+
+  /*
+    nft converts a clock time compared with `meta hour` to UTC and corrects
+    the wrap past midnight only for a range, so an ordering comparison
+    covers other hours than it says on a host outside UTC. `&`, `|`, and
+    `^` keep the key's datatype, and with it the conversion; a shift
+    doesn't. nft lists these matches, so Read-back takes them.
+  */
+  testOrderedMetaHourMatch =
+    let
+      match = op: left: right: {
+        match = { inherit op left right; };
+      };
+      metaHour.meta.key = "hour";
+      rule = expr: {
+        family = "inet";
+        table = "t";
+        chain = "c";
+        inherit expr;
+      };
+      accepts = stmt: helpers.validates nftlib.types.statement stmt;
+      acceptsRuleset = entry: helpers.validates nftlib.types.ruleset { nftables = [ entry ]; };
+      orderingOperators = [
+        "<"
+        ">"
+        "<="
+        ">="
+      ];
+    in
+    {
+      expr = {
+        ordered = map (op: accepts (match op metaHour "08:00")) orderingOperators;
+        orderedSeconds = accepts (match "<" metaHour 28800);
+        orderedMasked =
+          map
+            (
+              operator:
+              accepts (
+                match "<" {
+                  ${operator} = [
+                    metaHour
+                    255
+                  ];
+                } "08:00"
+              )
+            )
+            [
+              "&"
+              "|"
+              "^"
+            ];
+        orderedMaskedTwice = accepts (
+          match "<" {
+            "&" = [
+              {
+                "|" = [
+                  metaHour
+                  1
+                ];
+              }
+              255
+            ];
+          } "08:00"
+        );
+        orderedShift = accepts (
+          match "<" {
+            ">>" = [
+              metaHour
+              1
+            ];
+          } 14400
+        );
+        orderedTime = accepts (match "<" { meta.key = "time"; } "2027-06-01 00:30");
+        orderedMark = accepts (match "<" { meta.key = "mark"; } 8);
+        equal = accepts (match "==" metaHour "08:00");
+        ranges =
+          map
+            (
+              op:
+              accepts (
+                match op metaHour {
+                  range = [
+                    "00:00"
+                    "07:59:59"
+                  ];
+                }
+              )
+            )
+            [
+              "=="
+              "!="
+            ];
+        addedRule = acceptsRuleset { add.rule = rule [ (match "<" metaHour "08:00") ]; };
+        listedRule = map (
+          op:
+          acceptsRuleset {
+            rule = rule [ (match op metaHour "08:00") ] // {
+              handle = 2;
+            };
+          }
+        ) orderingOperators;
+      };
+      expected = {
+        ordered = [
+          false
+          false
+          false
+          false
+        ];
+        orderedSeconds = false;
+        orderedMasked = [
+          false
+          false
+          false
+        ];
+        orderedMaskedTwice = false;
+        orderedShift = true;
+        orderedTime = true;
+        orderedMark = true;
+        equal = true;
+        ranges = [
+          true
+          true
+        ];
+        addedRule = false;
+        listedRule = [
+          true
+          true
+          true
+          true
+        ];
+      };
+    };
+
+  testOrderedMetaHourNamesWorkingForm = {
+    expr = builtins.deepSeq (helpers.validate nftlib.types.statement {
+      match = {
+        op = "<";
+        left.meta.key = "hour";
+        right = "08:00";
+      };
+    }) true;
+    expectedError = {
+      type = "ThrownError";
+      msg = "eq fields\\.meta\\.hour \\(expr\\.range \"00:00\" \"07:59:59\"\\)";
+    };
+  };
 }

@@ -163,8 +163,9 @@ manual review or corpus/live coverage.
 private network namespaces, captures `nft -j list ruleset`, and validates every
 emitted command with `nftlib.types.ruleset`. It also loads the text Read-back
 states (`textReadbacks` in `tests/fixtures/integration-cases.nix`) through
-text: shapes such as a set comment that nft lists but its JSON parser ignores
-on input, so no JSON-loaded case reads them back.
+text: shapes that nft lists but no JSON-loaded case reads back, such as a set
+comment, which its JSON parser ignores on input, or an ordering comparison on
+`meta hour`, which the schema rejects there.
 
 Every case must load, and its listing must hold an object besides
 `metainfo`. A load failure fails the check instead of reducing coverage. As an

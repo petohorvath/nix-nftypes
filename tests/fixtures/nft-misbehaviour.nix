@@ -1097,5 +1097,92 @@ in
         {"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"flags"}},"right":{"range":["fin","syn"]}}}
       '';
     }
+    /*
+      nft stores an hour as seconds of the UTC day, so it subtracts the
+      host's UTC offset from a clock time, modulo one day, and lists the
+      hour with the offset added back. Only for a range does it correct
+      the wrap past midnight, so an ordering comparison covers other
+      hours than it says. The case loads `subject` at UTC+1 and at UTC-5
+      (POSIX zones, which need no zone files) and lists it in UTC: local
+      `< "08:00"` at UTC+1 is 23:00 to 07:00, and nft loads 00:00 to
+      07:00. The last rule is the range that replaces that comparison.
+    */
+    {
+      name = "ordered-meta-hour-wraps-at-utc-midnight";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables = [
+        { add.table = table; }
+        {
+          add.chain = {
+            family = "inet";
+            table = "t";
+            name = "c";
+          };
+        }
+      ];
+      subject.nftables =
+        map
+          (match: {
+            add.rule = {
+              family = "inet";
+              table = "t";
+              chain = "c";
+              expr = [
+                {
+                  match = match // {
+                    left.meta.key = "hour";
+                  };
+                }
+              ];
+            };
+          })
+          [
+            {
+              op = "<";
+              right = "08:00";
+            }
+            {
+              op = ">";
+              right = "20:00";
+            }
+            {
+              op = "<=";
+              right = "06:00";
+            }
+            {
+              op = ">=";
+              right = "00:30";
+            }
+            {
+              op = "==";
+              right.range = [
+                "00:00"
+                "07:59:59"
+              ];
+            }
+          ];
+      inspect = ''
+        for zone in CET-1 EST5; do
+          echo "$zone"
+          nft flush chain inet t c
+          TZ=$zone nft -j -f "$subject"
+          TZ=UTC0 nft list chain inet t c | grep hour | tr -d '\t'
+        done
+      '';
+      misbehaviour = ''
+        CET-1
+        meta hour < "07:00"
+        meta hour > "19:00"
+        meta hour <= "05:00"
+        meta hour >= "23:30"
+        meta hour "23:00"-"06:59:59"
+        EST5
+        meta hour < "13:00"
+        meta hour > "01:00"
+        meta hour <= "11:00"
+        meta hour >= "05:30"
+        meta hour "05:00"-"12:59:59"
+      '';
+    }
   ];
 }

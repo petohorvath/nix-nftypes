@@ -91,7 +91,7 @@ let
     objects = objects.all;
     inherit (objects) deleteBodiesByTag selectBodiesByTag;
     statementBodiesByTag = statements.bodiesByTag;
-    inherit (statements) isRangeOrPrefix isSet;
+    inherit (statements) comparesHour isRangeOrPrefix isSet;
     isMatchKey = statements.isKeySide;
     expressionBodiesByTag = expressions.bodiesByTag;
     expressionBodies = expressions.all;

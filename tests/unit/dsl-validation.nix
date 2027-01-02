@@ -338,6 +338,14 @@ let
       msg = "^nix-nftypes: dsl\\.${op}: the right side is a list";
     };
   })
+  # nft corrects an hour's wrap past UTC midnight only for a range.
+  // lib.genAttrs' [ "lt" "gt" "le" "ge" ] (op: {
+    name = "${op}MetaHour";
+    value = {
+      value = dsl.${op} dsl.fields.meta.hour "08:00";
+      msg = "^nix-nftypes: dsl\\.${op}: the left side reads `meta hour`.*`eq`.*expr\\.range";
+    };
+  })
   // {
     treeSetGcIntervalJsonSpelling = {
       value = dsl.ruleset [

@@ -235,6 +235,23 @@ loads as an exact comparison. The `in-match-loads-exact-comparison` case of
 comparison, set lookup, or range match for a non-bitmask key, `comp flags`, a
 masked left side, a set, a singleton set, and a range.
 
+#### Ordering comparisons on `meta hour`
+
+nft subtracts the host's UTC offset from an hour such as `"08:00"`, modulo one
+day, since the kernel compares seconds of the UTC day. In nftables 1.1.6 and
+1.1.7 it corrects a wrap past midnight only for a range. So `meta hour < "08:00"`
+loads as 00:00 to 07:00 UTC at UTC+1, which is local 01:00 to 08:00, and as
+00:00 to 13:00 UTC at UTC-5, which is local 19:00 to 08:00. `nft list` converts
+the hour back, so the listing shows the hour as written.
+`types.statementBodies.matchBody` rejects `<`, `>`, `<=`, and `>=` on
+`meta hour` and on an `&`, `|`, or `^` of it, and the DSL's `lt`, `gt`, `le`,
+and `ge` throw. A number of seconds, which nft doesn't convert, is rejected too.
+`eq` or `ne` with a range is the form to write, such as
+`"00:00"-"07:59:59"`. A listed rule accepts the ordering comparison, because nft
+lists it. The `ordered-meta-hour-wraps-at-utc-midnight` case of
+`integration-nft-misbehaviour` loads the four operators at UTC+1 and UTC-5 and
+asserts that nft still doesn't correct the wrap.
+
 ### 2. Schema intentionally more permissive
 
 Some parser conditions depend on large lookup tables or relationships between

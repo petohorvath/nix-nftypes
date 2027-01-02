@@ -111,6 +111,7 @@ in
       ++ [
         "commented-set-and-map-text"
         "element-statements-text"
+        "ordered-meta-hour-text"
       ]
     );
   };
@@ -169,6 +170,22 @@ in
           inv = true;
         };
       }
+    ];
+  };
+
+  # The schema rejects these matches as input, so only the text state lists
+  # them, with the operators that Read-back must take.
+  testTextReadbackListsOrderedMetaHour = {
+    expr = lib.pipe runs.ordered-meta-hour-text.output [
+      builtins.fromJSON
+      (listing: builtins.filter (command: command ? rule) listing.nftables)
+      (map (command: (builtins.head command.rule.expr).match.op))
+    ];
+    expected = [
+      "<"
+      ">"
+      "<="
+      ">="
     ];
   };
 

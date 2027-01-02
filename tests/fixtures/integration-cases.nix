@@ -3763,5 +3763,20 @@ rec {
         }
       '';
     }
+    # Ordering comparisons on `meta hour`, which the schema takes only as
+    # nft lists them.
+    {
+      name = "ordered-meta-hour-text";
+      text = ''
+        table inet t {
+          chain c {
+            meta hour < "08:00"
+            meta hour > "20:00"
+            meta hour <= "06:00"
+            meta hour >= "00:30"
+          }
+        }
+      '';
+    }
   ];
 }
