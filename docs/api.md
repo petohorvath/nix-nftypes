@@ -310,10 +310,12 @@ Top-level match helpers include:
 - `hasAnyFlag`, nft's `in` operator, which matches when any of the given flags
   is set: `hasAnyFlag tcp.flags [ "syn" "ack" ]` is `tcp flags syn, ack`. It
   takes a bare bitmask key (`tcp.flags`, named or inner-tunnel, or `ct.state`,
-  `ct.status`, `ct.label`, or `ct.event`) and flags on the right; it throws on
-  any other key or a masked left side, pointing to `ne (expr.bitAnd key flags)
-0`, and throws on a set or set reference, pointing to a list of flags or to
-  `inSet`.
+  `ct.status`, `ct.label`, or `ct.event`) and flags on the right. It throws on
+  any other key or a masked left side, pointing to
+  `ne (expr.bitAnd key flags) 0` (combine several flags with `expr.bitOr`; for
+  `ct.label`, pass the flags directly to `hasAnyFlag`, since nft reads `0` as
+  bit 0), throws on a set or set reference, pointing to a list of flags or to
+  `inSet`, and throws on a range or prefix, pointing to `eq`.
 
 Each family has one job. `eq` and `ne` compare with one value, `inSet` and
 `notInSet` test membership in a list, a set expression, or a named set's
@@ -325,7 +327,8 @@ with one value throws and points to `eq`, as `notInSet` does to `ne`, and
 schema takes a raw `op = "in"` match for a bare bitmask key against flags, for
 a set or set reference on the right, and for a `meta hour` range (which nft
 lists with `op = "in"` in Read-back), and rejects any other `op = "in"` match
-because nft loads an exact comparison instead of `(left & flags) != 0`.
+because nft loads an exact comparison, range, or prefix match instead of
+`(left & flags) != 0`.
 
 Together they cover nft's seven match operators. Each validates its match
 statement when called, as the statement builders do (see

@@ -17,8 +17,9 @@
   objects,
   selectBodiesByTag,
   expandTables,
-  isBitmaskKey,
   isMatchKey,
+  isRangeOrPrefix,
+  isSet,
   resetOrder,
   rulesetEntry,
   statementBodiesByTag,
@@ -45,8 +46,9 @@ let
   fields = import ./fields { inherit enums lib; };
   ops = import ./ops.nix {
     inherit
-      isBitmaskKey
       isMatchKey
+      isRangeOrPrefix
+      isSet
       lib
       statement
       ;

@@ -271,6 +271,14 @@ let
     };
   };
 
+  # The payload fields whose datatype has `bitmask_type` as its basetype
+  # (src/proto.c: `tcp_flag_type`). `comp flags` and `vxlan flags` use
+  # `bitmask_type` directly, whose basetype is `integer_type`, so nft
+  # loads an exact comparison for them instead of a flag test.
+  payloadBitmaskFields = {
+    tcp.flags = true;
+  };
+
   # The datatypes with a `quote`, as a set or map names them. The
   # `declared-types-misread-value` Integration case loads `010` for every
   # datatype that takes it.
@@ -332,11 +340,18 @@ in
       tags = if builtins.isAttrs expression then builtins.attrNames expression else [ ];
       tag = builtins.head tags;
       body = expression.${tag};
+      protocol = body.protocol or null;
+      field = body.field or null;
     in
     builtins.length tags == 1
     && builtins.isAttrs body
     && (
-      (tag == "payload" && (body.protocol or null) == "tcp" && (body.field or null) == "flags")
+      (
+        tag == "payload"
+        && builtins.isString protocol
+        && builtins.isString field
+        && (payloadBitmaskFields.${protocol}.${field} or false)
+      )
       || (tag == "ct" && builtins.elem (body.key or null) ctBitmaskKeys && (body.dir or null) == null)
     );
 

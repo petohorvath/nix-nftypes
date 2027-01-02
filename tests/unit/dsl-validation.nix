@@ -255,7 +255,7 @@ let
     };
     hasAnyFlagNonBitmaskKey = {
       value = dsl.hasAnyFlag dsl.fields.meta.mark 2;
-      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`.*`expr\\.bitOr`.*`ct label`";
     };
     hasAnyFlagCompFlags = {
       value = dsl.hasAnyFlag dsl.fields.comp.flags 2;
@@ -278,15 +278,15 @@ let
     };
     hasAnyFlagRangeRight = {
       value = dsl.hasAnyFlag dsl.fields.tcp.flags (dsl.expr.range "fin" "syn");
-      msg = "^nix-nftypes: dsl\\.hasAnyFlag: ";
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a range or prefix.*`eq`.*list of flags";
     };
     hasAnyFlagPrefixRight = {
       value = dsl.hasAnyFlag dsl.fields.tcp.flags (dsl.expr.prefix "syn" 4);
-      msg = "^nix-nftypes: dsl\\.hasAnyFlag: ";
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a range or prefix.*`eq`.*list of flags";
     };
     hasAnyFlagMetaHourRange = {
       value = dsl.hasAnyFlag dsl.fields.meta.hour (dsl.expr.range "21:00" "02:00");
-      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a range or prefix.*`eq`.*list of flags";
     };
     rulesetUncalledBuilder = {
       value = dsl.ruleset [ dsl.flush.ruleset ];
