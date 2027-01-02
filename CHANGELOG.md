@@ -46,7 +46,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
-These entries affect 0.1.0 and 0.2.0, for a ruleset that takes a value from untrusted input and is loaded as text. The schema accepts such a value, except an enum value and a datatype that is no string, which reach text only in a raw attrset; `toJson` is not affected.
+- The daily source watch runs the policy checker in a job with a read-only token. A second job, which runs no fetched program, updates the drift issues. Both ran in one job with `issues: write`, so a changed checker could have edited any issue of this repository. The published library is not affected.
+
+The entries below affect 0.1.0 and 0.2.0, for a ruleset that takes a value from untrusted input and is loaded as text. The schema accepts such a value, except an enum value and a datatype that is no string, which reach text only in a raw attrset; `toJson` is not affected.
 
 - The text renderers write a string bare only when nft's lexer reads all of it as one token. They refused only whitespace and some punctuation, and the lexer needs no whitespace between tokens, so one string could load as a value, a further match, and a verdict. The rule covers a string expression, a protocol, field, option, or key name, an enum value, and a datatype. Strings that text loaded and nft's JSON parser rejects are refused too: build `syn|ack` with `expr.bitOr`, and give a NAT target such as `10.0.0.1:80` as `addr` and `port`. A raw set or map `type` list that holds a value other than a string is refused as well; it was joined unchecked.
 - The text renderers refuse a set, map, or flowtable reference unless nft's lexer reads its name as one name: a letter, `_`, or `.`, then letters, digits, `/`, `-`, `_`, and `.`. Other names could load as a shorter reference and further clauses. This includes names that `expr.setRef`, `expr.map`, `vmap`, and `flow` take.

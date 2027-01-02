@@ -239,31 +239,40 @@ drift issue within a day.
 
 ### Patched-source watch
 
-For each pin, the job:
+The workflow has two jobs, each running once per pin. `nixpkgs-source-watch`
+compares the sources. It runs the policy checker, which a moving tag selects, so
+it has only `contents: read`. It:
 
 1. reads the locked `nixpkgs` revision from `flake.lock`;
 2. reads the pin's nixpkgs revision from the policy checker;
 3. builds the locked patched source and, with `nixpkgs` overridden by the pin,
    the pinned patched source;
 4. compares their NAR content hashes;
-5. when they match, closes the pin's open drift issues;
-6. when they differ, lists the changed files with `diff -rq` and writes the
-   report into the pin's drift issue.
+5. when they differ, lists the changed files with `diff -rq`;
+6. passes the revisions, versions, hashes, and up to 300 changed files to the
+   second job as one JSON output.
+
+`drift-issue` has only `issues: write` and runs no action and no fetched program.
+It treats the first job's output as untrusted text and fails without touching the
+issue when a value doesn't have its expected form. When the hashes match, it
+closes the pin's open drift issues; when they differ, it writes the report into
+the pin's drift issue. When a pin's comparison failed, it leaves that pin's issue
+unchanged and still updates the other pin's.
 
 Each pin has at most one open drift issue, titled
-`nixpkgs nftables drift (<pin>)` and labelled `nixpkgs-nftables-drift`. The
-job opens the issue when none is open, and otherwise edits that issue in place,
-replacing its body with the current report. The report gives both nixpkgs
-revisions, both nftables versions, both hashes, the changed files, and a
-command for the full diff:
+`nixpkgs nftables drift (<pin>)` and labelled `nixpkgs-nftables-drift`.
+`drift-issue` opens the issue when none is open, and otherwise
+edits that issue in place, replacing its body with the current report. The
+report gives both nixpkgs revisions, both nftables versions, both hashes, the
+changed files, and a command for the full diff:
 
 ```console
 diff -ru $(nix build --no-link --print-out-paths .#nftables-source) \
          $(nix build --no-link --print-out-paths .#nftables-source --override-input nixpkgs github:NixOS/nixpkgs/<pin-revision>)
 ```
 
-An edit sends no notification, so the job also comments on the issue when the
-pinned source differs from the one the issue last reported. The issue body
+An edit sends no notification, so `drift-issue` also comments on the issue when
+the pinned source differs from the one the issue last reported. The issue body
 records that hash in an HTML comment.
 
 The stable pin's issue signals that the lock is behind the stable pin. The

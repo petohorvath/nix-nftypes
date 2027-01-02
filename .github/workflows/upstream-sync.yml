@@ -1,13 +1,15 @@
 name: Upstream sync
 
 # Watches the nftables packages that the project policy's stable and unstable
-# pins carry (docs/upstream-sync.md). The job reads the pins from the policy
-# checker that check.yml calls, overrides the single `nixpkgs` input with each
-# pin, and compares the locked input's fully patched nftables source tree with
-# the pin's. While they differ, one GitHub issue per pin carries the current
-# report. All source material comes through nixpkgs; there is no independent
-# upstream Git pin. The policy's Pin-bump tests run the checks with proposed
-# pins before their release, so this workflow runs no tests.
+# pins carry (docs/upstream-sync.md). The first job reads the pins from the
+# policy checker that check.yml calls, overrides the single `nixpkgs` input with
+# each pin, and compares the locked input's fully patched nftables source tree
+# with the pin's. While they differ, one GitHub issue per pin, which the second
+# job updates, carries the current report. Only the second job can write
+# issues, and it runs no fetched program. All source material comes through
+# nixpkgs; there is no independent upstream Git pin. The policy's Pin-bump tests
+# run the checks with proposed pins before their release, so this workflow runs
+# no tests.
 
 on:
   schedule:
@@ -16,7 +18,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 env:
   # The policy series that check.yml calls; its checker bundles the pins.
@@ -33,6 +34,10 @@ jobs:
       matrix:
         label: [stable, unstable]
     runs-on: ubuntu-latest
+    # Each matrix run sets only the output named after its pin.
+    outputs:
+      stable: ${{ steps.source.outputs.stable }}
+      unstable: ${{ steps.source.outputs.unstable }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1; upstream Nix
@@ -64,21 +69,11 @@ jobs:
           locked_hash=$(nix hash path --type sha256 --base16 "$locked_source")
           pin_hash=$(nix hash path --type sha256 --base16 "$pin_source")
 
-          {
-            echo "locked_rev=$locked_rev"
-            echo "checker_version=$checker_version"
-            echo "pin_rev=$pin_rev"
-            echo "locked_version=$locked_version"
-            echo "pin_version=$pin_version"
-            echo "locked_hash=$locked_hash"
-            echo "pin_hash=$pin_hash"
-          } >>"$GITHUB_OUTPUT"
-
+          changed_files="$RUNNER_TEMP/changed-files.txt"
+          : >"$changed_files"
           if [ "$locked_hash" = "$pin_hash" ]; then
-            echo "drift=false" >>"$GITHUB_OUTPUT"
             echo "No nftables source drift for the ${{ matrix.label }} pin: $locked_version ($locked_hash)."
           else
-            echo "drift=true" >>"$GITHUB_OUTPUT"
             echo "nftables source drift for the ${{ matrix.label }} pin: $locked_version ($locked_hash) -> $pin_version ($pin_hash)."
 
             # List the changed files relative to the tree roots. The trailing
@@ -96,8 +91,8 @@ jobs:
               -e 's|^Only in locked/(.*): |removed: \1/|' \
               -e 's|^Only in pinned: |added: |' \
               -e 's|^Only in pinned/(.*): |added: \1/|' \
-              "$RUNNER_TEMP/diff-rq.txt" | sort -k2 >"$RUNNER_TEMP/changed-files.txt"
-            echo "changed files: $(wc -l <"$RUNNER_TEMP/changed-files.txt")"
+              "$RUNNER_TEMP/diff-rq.txt" | sort -k2 >"$changed_files"
+            echo "changed files: $(wc -l <"$changed_files")"
           fi
 
           {
@@ -111,21 +106,84 @@ jobs:
             echo "| ${{ matrix.label }} pin | \`${pin_rev:0:12}\` | \`$pin_version\` | \`${pin_hash:0:16}…\` |"
           } >>"$GITHUB_STEP_SUMMARY"
 
+          # Written last, so a failed comparison reports nothing. The list is
+          # capped to keep the report small enough for one variable.
+          report=$(jq -cnR \
+            --arg checker_version "$checker_version" \
+            --arg locked_rev "$locked_rev" \
+            --arg pin_rev "$pin_rev" \
+            --arg locked_version "$locked_version" \
+            --arg pin_version "$pin_version" \
+            --arg locked_hash "$locked_hash" \
+            --arg pin_hash "$pin_hash" \
+            '[inputs] as $files
+             | $ARGS.named + {
+                 changed_count: ($files | length),
+                 changed_files: $files[:300]
+               }' "$changed_files")
+          echo "${{ matrix.label }}=$report" >>"$GITHUB_OUTPUT"
+
+  drift-issue:
+    needs: nixpkgs-source-watch
+    # One pin's failed comparison must not hold back the other pin's issue.
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [stable, unstable]
+    runs-on: ubuntu-latest
+    # This job holds the write token, so it runs no action and no fetched
+    # program: only the script below and the runner's own tools.
+    permissions:
+      issues: write
+    steps:
       - name: Update the drift issue
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PIN: ${{ matrix.label }}
-          DRIFT: ${{ steps.source.outputs.drift }}
-          CHECKER_VERSION: ${{ steps.source.outputs.checker_version }}
-          LOCKED_REV: ${{ steps.source.outputs.locked_rev }}
-          PIN_REV: ${{ steps.source.outputs.pin_rev }}
-          LOCKED_VERSION: ${{ steps.source.outputs.locked_version }}
-          PIN_VERSION: ${{ steps.source.outputs.pin_version }}
-          LOCKED_HASH: ${{ steps.source.outputs.locked_hash }}
-          PIN_HASH: ${{ steps.source.outputs.pin_hash }}
+          REPORT: ${{ needs.nixpkgs-source-watch.outputs[matrix.label] }}
         run: |
           set -euo pipefail
+
+          if [ -z "$REPORT" ]; then
+            echo "::warning::The $PIN comparison reported nothing; its drift issue is unchanged."
+            exit 0
+          fi
+
+          # The first job runs fetched programs, so its report is untrusted
+          # text. Each value must have its exact form, which holds no Markdown,
+          # and each changed file must be one line that can't close its code
+          # block.
+          if ! jq -es '
+            def matches($form): type == "string" and test("\\A(?:" + $form + ")\\z");
+            length == 1 and (.[0]
+              | (.locked_rev | matches("[0-9a-f]{40}"))
+                and (.pin_rev | matches("[0-9a-f]{40}"))
+                and (.locked_hash | matches("[0-9a-f]{64}"))
+                and (.pin_hash | matches("[0-9a-f]{64}"))
+                and (.checker_version | matches("v?[0-9][0-9A-Za-z.+_-]{0,63}"))
+                and (.locked_version | matches("[0-9][0-9A-Za-z.+_-]{0,63}"))
+                and (.pin_version | matches("[0-9][0-9A-Za-z.+_-]{0,63}"))
+                and (.changed_count | type == "number" and . >= 0 and . == floor)
+                and (.changed_files | type == "array" and length <= 300
+                  and all(.[]; matches("[A-Za-z][^[:cntrl:]]*")))
+                and (.changed_count >= (.changed_files | length)))
+          ' <<<"$REPORT" >/dev/null; then
+            echo "::error::The $PIN comparison's report is malformed; its drift issue is unchanged."
+            exit 1
+          fi
+          field() { jq -r --arg name "$1" '.[$name]' <<<"$REPORT"; }
+          checker_version=$(field checker_version)
+          locked_rev=$(field locked_rev)
+          pin_rev=$(field pin_rev)
+          locked_version=$(field locked_version)
+          pin_version=$(field pin_version)
+          locked_hash=$(field locked_hash)
+          pin_hash=$(field pin_hash)
+          changed_count=$(field changed_count)
+
           label=nixpkgs-nftables-drift
           title="nixpkgs nftables drift ($PIN)"
 
@@ -138,7 +196,7 @@ jobs:
               '[.[] | select(.title == $title or (.title | startswith($title + ": ")))]
                | sort_by(.number)')
 
-          if [ "$DRIFT" = false ]; then
+          if [ "$locked_hash" = "$pin_hash" ]; then
             numbers=$(jq -r '.[].number' <<<"$issues")
             if [ -z "$numbers" ]; then
               echo "No open $PIN drift issue needs closing."
@@ -146,22 +204,20 @@ jobs:
             fi
             while IFS= read -r number; do
               gh issue close "$number" --reason completed --comment \
-                "Resolved: the locked and $PIN pin patched nftables sources now match at ${PIN_HASH:0:12}."
+                "Resolved: the locked and $PIN pin patched nftables sources now match at ${pin_hash:0:12}."
             done <<<"$numbers"
             exit 0
           fi
 
-          changed_files="$RUNNER_TEMP/changed-files.txt"
-          changed_count=$(wc -l <"$changed_files")
-          max_listed_files=300
+          listed_count=$(jq '.changed_files | length' <<<"$REPORT")
           {
-            echo "<!-- pinned-hash: $PIN_HASH -->"
-            echo "The patched nftables source at the $PIN pin of nixos-project-policy \`$CHECKER_VERSION\` differs from the lock. This issue carries the latest report and closes when the sources match again."
+            echo "<!-- pinned-hash: $pin_hash -->"
+            echo "The patched nftables source at the $PIN pin of nixos-project-policy \`$checker_version\` differs from the lock. This issue carries the latest report and closes when the sources match again."
             echo
             echo "| | nixpkgs revision | nftables | patched-source SHA-256 |"
             echo "|---|---|---|---|"
-            echo "| locked | \`$LOCKED_REV\` | \`$LOCKED_VERSION\` | \`$LOCKED_HASH\` |"
-            echo "| $PIN pin | \`$PIN_REV\` | \`$PIN_VERSION\` | \`$PIN_HASH\` |"
+            echo "| locked | \`$locked_rev\` | \`$locked_version\` | \`$locked_hash\` |"
+            echo "| $PIN pin | \`$pin_rev\` | \`$pin_version\` | \`$pin_hash\` |"
             echo
             echo "## Changed files"
             echo
@@ -169,19 +225,19 @@ jobs:
               echo "No file contents differ; the trees differ in file modes or other metadata."
             else
               echo '```text'
-              head -n "$max_listed_files" "$changed_files"
+              jq -r '.changed_files[]' <<<"$REPORT"
               echo '```'
             fi
-            if [ "$changed_count" -gt "$max_listed_files" ]; then
+            if [ "$changed_count" -gt "$listed_count" ]; then
               echo
-              echo "The list shows $max_listed_files of $changed_count changed files."
+              echo "The list shows $listed_count of $changed_count changed files."
             fi
             echo
             echo "## Full diff"
             echo
             echo '```sh'
             echo "diff -ru \$(nix build --no-link --print-out-paths .#nftables-source) \\"
-            echo "         \$(nix build --no-link --print-out-paths .#nftables-source --override-input nixpkgs github:NixOS/nixpkgs/$PIN_REV)"
+            echo "         \$(nix build --no-link --print-out-paths .#nftables-source --override-input nixpkgs github:NixOS/nixpkgs/$pin_rev)"
             echo '```'
           } >"$RUNNER_TEMP/drift-report.md"
 
@@ -201,9 +257,9 @@ jobs:
           gh issue edit "$number" --title "$title" \
             --body-file "$RUNNER_TEMP/drift-report.md"
           # Edits send no notification, so a new pinned source also comments.
-          if [ "$reported_hash" != "$PIN_HASH" ]; then
+          if [ "$reported_hash" != "$pin_hash" ]; then
             gh issue comment "$number" --body \
-              "The $PIN pin now carries patched source \`${PIN_HASH:0:12}\` (nftables $PIN_VERSION); the issue body has the new report."
+              "The $PIN pin now carries patched source \`${pin_hash:0:12}\` (nftables $pin_version); the issue body has the new report."
           else
-            echo "Issue #$number already reports ${PIN_HASH:0:12}; refreshed its body."
+            echo "Issue #$number already reports ${pin_hash:0:12}; refreshed its body."
           fi
