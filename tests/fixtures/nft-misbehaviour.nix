@@ -1,7 +1,8 @@
 /*
   "Still misbehaves" cases: forms nft accepts but loads as something other
   than they say. Each is a Known difference (ADR 0010) that the schema or
-  the text renderer refuses. The probe (../helpers/probes/nft.nix) loads
+  the text renderer refuses, or that `dsl.ruleset` refuses to build from
+  Table trees or commands. The probe (../helpers/probes/nft.nix) loads
   each raw `ruleset` through JSON, unvalidated, and runs `inspect`; the
   suite asserts that the output is still `misbehaviour`, so a fixed nft
   fails it and the form can return.
@@ -1191,6 +1192,43 @@ in
         {"name":"second","packets":3,"bytes":4}
       '';
     })
+    /*
+      nft loads one of two lifetimes of an element without an error: a set
+      with auto-merge keeps the first element, so here the timeout is lost.
+      In another set or a map the kernel decides. `dsl.ruleset` throws when
+      two Table trees give an element both.
+    */
+    {
+      name = "element-with-two-lifetimes-keeps-one";
+      knownDifference = "docs/api.md";
+      ruleset.nftables = [
+        { add.table = table; }
+        {
+          add.set = {
+            family = "inet";
+            table = "t";
+            name = "s";
+            type = "ipv4_addr";
+            flags = [
+              "interval"
+              "timeout"
+            ];
+            auto-merge = true;
+            elem = [
+              "10.0.0.1"
+              {
+                elem = {
+                  val = "10.0.0.1";
+                  timeout = 60;
+                };
+              }
+            ];
+          };
+        }
+      ];
+      inspect = "nft list set inet t s";
+      misbehaviour = "table inet t {\n\tset s {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\tauto-merge\n\t\telements = { 10.0.0.1 }\n\t}\n}\n";
+    }
     /*
       The payload parser looks a field up among all of a protocol's
       templates, the `meta l4proto` dependency's included, so `ip l4proto`

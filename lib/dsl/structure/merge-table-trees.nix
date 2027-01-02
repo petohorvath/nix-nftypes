@@ -10,6 +10,8 @@
   - A chain's `rules` concatenate in list order.
   - Set and map `elements`, and a chain's or flowtable's `dev`, union
     without duplicates in first-seen order; equal values stay as written.
+  - One element with a different `timeout` or `expires` in two trees throws
+    like any other conflict, as nft would keep one of them silently.
   - Every other field set to different values throws at the field's path,
     naming both values and both trees by their position in `dsl.ruleset`.
     `flags` compares regardless of order, repeats, and of string vs
@@ -41,6 +43,14 @@ let
     flowtables = [ "dev" ];
     maps = [ "elements" ];
     sets = [ "elements" ];
+  };
+
+  # Where an element's key is, by the plural key of the kinds with
+  # `elements`: a map's element is a `[ key value ]` pair.
+  elementKeysByKind = {
+    maps =
+      element: if builtins.isList element && element != [ ] then builtins.head element else element;
+    sets = element: element;
   };
 
   asList = value: if builtins.isList value then value else [ value ];
@@ -75,12 +85,15 @@ let
       && builtins.all isJsonValue (builtins.attrValues value)
     );
 
+  # `value`, for which `isJsonValue` holds, as an attribute name.
+  jsonKey = value: builtins.unsafeDiscardStringContext (builtins.toJSON value);
+
   # `lib.unique`, which compares every pair, in `O(n log n)` for JSON
   # values: two sets of thousands of elements are common, as in blocklists.
   uniqueValues =
     values:
     let
-      keys = map (value: builtins.unsafeDiscardStringContext (builtins.toJSON value)) values;
+      keys = map jsonKey values;
       # The first of several equal names wins in `listToAttrs`.
       firstIndex = builtins.listToAttrs (lib.imap0 (index: key: lib.nameValuePair key index) keys);
       isFirst = index: firstIndex.${builtins.elemAt keys index} == index;
@@ -94,7 +107,67 @@ let
   # first-seen order and leaving equal values as written.
   mergeUnion = a: b: if a == b then a else uniqueValues (asList a ++ asList b);
 
+  /*
+    Two elements of different trees in `sources`, each `{ path; value; }`,
+    that have one key but a different `timeout` or `expires`, as `{ first;
+    second; }` of `{ path; value; }`, or null. nft loads one of the two
+    lifetimes without an error, and which one depends on the set and the
+    order. Keys compare as written, and an element that is not plain data
+    is left for validation.
+  */
+  findLifetimeConflict =
+    elementKey: sources:
+    let
+      readElement =
+        path: element:
+        let
+          keyExpression = elementKey element;
+          isWrapped =
+            builtins.isAttrs keyExpression
+            && builtins.isAttrs (keyExpression.elem or null)
+            && keyExpression.elem ? val;
+          fields = if isWrapped then keyExpression.elem else { };
+        in
+        {
+          inherit path;
+          value = element;
+          key = jsonKey (if isWrapped then fields.val else keyExpression);
+          lifetime = {
+            timeout = fields.timeout or null;
+            expires = fields.expires or null;
+          };
+        };
+      elements = lib.concatMap (
+        source: map (readElement source.path) (builtins.filter isJsonValue (asList source.value))
+      ) sources;
+      conflictIn =
+        group:
+        let
+          conflictsWith = a: b: a.path != b.path && a.lifetime != b.lifetime;
+          first = lib.findFirst (a: builtins.any (conflictsWith a) group) null group;
+        in
+        # Most groups hold one lifetime, which spares comparing every pair.
+        if
+          builtins.all (element: element.lifetime == (builtins.head group).lifetime) group || first == null
+        then
+          null
+        else
+          {
+            inherit first;
+            second = lib.findFirst (conflictsWith first) null group;
+          };
+      conflicts = builtins.filter (conflict: conflict != null) (
+        map conflictIn (builtins.attrValues (builtins.groupBy (element: element.key) elements))
+      );
+    in
+    if conflicts == [ ] then null else builtins.head conflicts;
+
   renderValue = value: if isJsonValue value then builtins.toJSON value else describe value;
+
+  # Throw at `loc` for `a` and `b`, each `{ path; value; }`, naming both.
+  failConflict =
+    loc: a: b:
+    location.fail loc "conflicting values ${renderValue a.value} in dsl.ruleset child ${a.path} and ${renderValue b.value} in child ${b.path}";
 
   requireCollection =
     noun: loc: value:
@@ -161,7 +234,7 @@ let
             else if isSame acc.value src.value then
               acc
             else
-              location.fail fieldLoc "conflicting values ${renderValue acc.value} in dsl.ruleset child ${acc.path} and ${renderValue src.value} in child ${src.path}";
+              failConflict fieldLoc acc src;
         in
         lib.foldl' step null fieldSources;
 
@@ -247,11 +320,28 @@ let
               body = requireBody objectLoc entry.objects.${objectName};
             }
           ) entriesWithKind;
+          merged = mergeFieldMap {
+            loc = objectLoc;
+            inherit unionFields;
+          } sources;
+          lifetimeConflict = findLifetimeConflict elementKeysByKind.${pluralKey} (
+            lib.concatMap (
+              src:
+              lib.optional ((src.body.elements or null) != null) {
+                inherit (src) path;
+                value = src.body.elements;
+              }
+            ) sources
+          );
         in
-        mergeFieldMap {
-          loc = objectLoc;
-          inherit unionFields;
-        } sources;
+        # Forcing `merged` first reports a conflict on another field, or a
+        # module property in place of the elements, before the lifetimes.
+        if merged ? elements && elementKeysByKind ? ${pluralKey} && lifetimeConflict != null then
+          failConflict (location.within objectLoc [
+            "elements"
+          ]) lifetimeConflict.first lifetimeConflict.second
+        else
+          merged;
     in
     builtins.listToAttrs (map (name: lib.nameValuePair name (mergeOneObject name)) objectNames);
 in

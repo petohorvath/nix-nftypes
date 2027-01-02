@@ -65,6 +65,7 @@ lib.listToAttrs (
       "destroy-rule-handle-zero-deletes-every-rule"
       "destroy-tunnel-aborts"
       "element-statements-ignored-on-json"
+      "element-with-two-lifetimes-keeps-one"
       "element-zero-timeout-takes-default"
       "hour-datatype-fails-in-text"
       "in-match-loads-exact-comparison"

@@ -679,6 +679,13 @@ When trees of one table merge:
   such as `chains.input.rules.2`, counts in the merged chain.
 - Set and map `elements`, and a chain's or flowtable's `dev`, union without
   duplicates in first-seen order; equal values stay as written.
+- One set or map element with a different `timeout` or `expires` in two trees
+  throws like the conflicts below, as when one tree lists `"10.0.0.1"` and
+  another gives it a `timeout` of 60. nft would load one of the two
+  lifetimes without an error, so a permanent element could expire. Elements are
+  matched as written: `"10.0.0.1"` and a prefix of length 32 for the same
+  address count as two. Lifetimes compare as written too, without the set's own
+  `timeout`. Two lifetimes that only one tree gives an element are not checked.
 - Every other field set to different values throws at the field's path, naming
   both values and both trees by their child position in `dsl.ruleset`. `flags`
   compares regardless of order, repeats, and of string versus one-item list.
