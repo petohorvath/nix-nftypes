@@ -1112,6 +1112,305 @@ let
         expected = map (_: false) keys;
       };
     };
+  /*
+    Element lifetimes: nft sends the kernel only the `timeout` of a set,
+    map, or meter statement's element and drops its `expires`, and it takes
+    an element's `timeout` of 0 as unset, so the set's default applies. It
+    lists a lifetime below a second as 0, in a statement too, so Read-back
+    keeps a 0.
+  */
+  elementLifetimeTests =
+    let
+      scope = {
+        family = "ip";
+        table = "t";
+      };
+      source.payload = {
+        protocol = "ip";
+        field = "saddr";
+      };
+      elementOf = val: lifetime: {
+        elem = {
+          inherit val;
+        }
+        // lifetime;
+      };
+      # A statement with an element in each place one goes.
+      statements = lifetime: {
+        set.set = {
+          op = "add";
+          set = "@s";
+          elem = elementOf source lifetime;
+        };
+        "map key".map = {
+          op = "update";
+          map = "@m";
+          elem = elementOf source lifetime;
+          data = 7;
+        };
+        "map data".map = {
+          op = "update";
+          map = "@m";
+          elem = source;
+          data = elementOf 7 lifetime;
+        };
+        meter.meter = {
+          name = "mt";
+          key = elementOf source lifetime;
+          stmt.counter = null;
+        };
+      };
+      ruleWith = statement: {
+        rule = scope // {
+          chain = "c";
+          expr = [ statement ];
+        };
+      };
+      # The objects that list elements, as input and Read-back take them.
+      holders = lifetime: {
+        set = scope // {
+          name = "s";
+          type = "ipv4_addr";
+          flags = [ "timeout" ];
+          timeout = 3600;
+          elem = [ (elementOf "10.0.0.1" lifetime) ];
+        };
+        map = scope // {
+          name = "m";
+          type = "ipv4_addr";
+          map = "mark";
+          flags = [ "timeout" ];
+          elem = [
+            [
+              (elementOf "10.0.0.1" lifetime)
+              5
+            ]
+          ];
+        };
+        element = scope // {
+          name = "s";
+          elem = [ (elementOf "10.0.0.1" lifetime) ];
+        };
+      };
+      acceptedIn = command: helpers.validates nftlib.types.ruleset { nftables = [ command ]; };
+      statementAccepted =
+        lifetime:
+        lib.mapAttrs (_: statement: acceptedIn { add = ruleWith statement; }) (statements lifetime);
+      holderAccepted =
+        lifetime: lib.mapAttrs (kind: body: acceptedIn { add.${kind} = body; }) (holders lifetime);
+      all = value: lib.mapAttrs (_: _: value);
+    in
+    {
+      testStatementElementRejectsExpires = {
+        expr = statementAccepted { expires = 30; };
+        expected = all false (statements { });
+      };
+      testStatementElementRejectsExpiresBesideTimeout = {
+        expr = statementAccepted {
+          timeout = 60;
+          expires = 30;
+        };
+        expected = all false (statements { });
+      };
+      # nft takes an element inside an operation or another element, and
+      # drops its lifetime, a `timeout` included.
+      testStatementElementRejectsNestedLifetimes = {
+        expr =
+          lib.concatMap
+            (
+              lifetime:
+              map
+                (
+                  elem:
+                  helpers.validates nftlib.types.statement {
+                    set = {
+                      op = "add";
+                      set = "@s";
+                      inherit elem;
+                    };
+                  }
+                )
+                [
+                  {
+                    "&" = [
+                      (elementOf source lifetime)
+                      255
+                    ];
+                  }
+                  (elementOf (elementOf source lifetime) { })
+                ]
+            )
+            [
+              { expires = 30; }
+              { timeout = 30; }
+            ];
+        expected = lib.replicate 4 false;
+      };
+      # nft refuses a `timeout` on a map statement's value ("Data expression
+      # timeouts are not supported"); the key takes it.
+      testMapStatementValueErrorPointsToTheKey = {
+        expr = builtins.deepSeq (helpers.validate nftlib.types.statement
+          (statements { timeout = 30; })."map data"
+        ) null;
+        expectedError.msg = "map\\.data' is not of type `[^']*give the key a `timeout`";
+      };
+      # A value that is no expression fails as one, without the lifetime
+      # rule's advice.
+      testStatementElementTypeErrorNamesTheExpression = {
+        expr = builtins.deepSeq (helpers.validate nftlib.types.statement {
+          set = {
+            op = "add";
+            set = "@s";
+            elem = "10.0.0.0/24";
+          };
+        }) null;
+        expectedError.msg = "set\\.elem' is not of type `nft expression";
+      };
+      testMapStatementValueTypeErrorNamesTheExpression = {
+        expr = builtins.deepSeq (helpers.validate nftlib.types.statement {
+          map = {
+            op = "add";
+            map = "@m";
+            elem = source;
+            data = "10.0.0.0/24";
+          };
+        }) null;
+        expectedError.msg = "map\\.data' is not of type `nft expression";
+      };
+      # As an option type, the rule holds for the merged value, whatever
+      # module property holds the lifetime.
+      testStatementElementLifetimeRuleHoldsForMergedValue = {
+        expr =
+          let
+            accepts =
+              body:
+              (builtins.tryEval (
+                builtins.deepSeq
+                  (lib.evalModules {
+                    modules = [
+                      {
+                        options.statement = lib.mkOption {
+                          type = nftlib.types.statement;
+                          description = "A statement.";
+                        };
+                      }
+                      {
+                        statement.set = {
+                          op = "add";
+                          set = "@s";
+                          elem.elem = body;
+                        };
+                      }
+                    ];
+                  }).config.statement
+                  null
+              )).success;
+          in
+          map accepts [
+            (lib.mkForce {
+              val = source;
+              expires = 30;
+            })
+            (lib.mkMerge [
+              { val = source; }
+              { expires = 30; }
+            ])
+            {
+              val = source;
+              expires = lib.mkIf false 30;
+            }
+          ];
+        expected = [
+          false
+          false
+          true
+        ];
+      };
+      testStatementElementExpiresErrorPointsToTimeout = {
+        expr = builtins.deepSeq (helpers.validate nftlib.types.statement
+          (statements { expires = 30; }).set
+        ) null;
+        expectedError.msg = "set\\.elem' is not of type `[^']*without `expires`[^']*set its `timeout` instead";
+      };
+      testStatementElementKeepsTimeout = {
+        expr = statementAccepted {
+          timeout = 60;
+          expires = null;
+        };
+        expected = all true (statements { }) // {
+          "map data" = false;
+        };
+      };
+      # A listed element's `expires` is the time it has left.
+      testListedElementsKeepExpires = {
+        expr = holderAccepted {
+          timeout = 60;
+          expires = 30;
+        };
+        expected = all true (holders { });
+      };
+      testInputElementRejectsZeroTimeout = {
+        expr = {
+          statements = statementAccepted { timeout = 0; };
+          holders = holderAccepted { timeout = 0; };
+          expression = helpers.validates nftlib.types.expression (elementOf "10.0.0.1" { timeout = 0; });
+        };
+        expected = {
+          statements = all false (statements { });
+          holders = all false (holders { });
+          expression = false;
+        };
+      };
+      testZeroTimeoutErrorNamesTheDefault = {
+        expr = builtins.deepSeq (helpers.validate nftlib.types.expression (
+          elementOf "10.0.0.1" { timeout = 0; }
+        )) null;
+        expectedError.msg = "elem\\.timeout' is not of type `[^']*positive integer[^']*nft takes 0 as unset and applies the set's default timeout";
+      };
+      # As nft lists an element whose lifetime, or what is left of it, is
+      # below a second, and one added in text with `timeout never`.
+      testReadBackKeepsElementLifetimes = {
+        expr =
+          map
+            (
+              lifetime:
+              lib.mapAttrs (
+                kind: body:
+                acceptedIn {
+                  ${kind} = body // {
+                    handle = 3;
+                  };
+                }
+              ) (removeAttrs (holders lifetime) [ "element" ])
+            )
+            [
+              {
+                timeout = 0;
+                expires = 0;
+              }
+              {
+                timeout = 30;
+                expires = 0;
+              }
+              { timeout = 18446744073709551; }
+            ];
+        expected = lib.replicate 3 {
+          set = true;
+          map = true;
+        };
+      };
+      testReadBackKeepsZeroTimeoutInStatements = {
+        expr =
+          lib.mapAttrs
+            (_: statement: acceptedIn (lib.recursiveUpdate (ruleWith statement) { rule.handle = 3; }))
+            (statements {
+              timeout = 0;
+            });
+        expected = all true (statements { }) // {
+          "map data" = false;
+        };
+      };
+    };
 in
 textDriftTests
 // blockFieldDriftTests
@@ -1119,6 +1418,7 @@ textDriftTests
 // tunnelCommandTests
 // commandRequirementTests
 // handleTests
+// elementLifetimeTests
 // elementStatementTests
 // listSelectorTests
 // selectorTests

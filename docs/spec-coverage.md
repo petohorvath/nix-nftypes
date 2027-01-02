@@ -199,6 +199,34 @@ rule`, which no text form loads as both versions' JSON does (see the
 that 1.1.6 still ignores the handle on `add rule`, and that 1.1.7 still adds
 the rule after it. CI runs only 1.1.7 (ADR 0010).
 
+#### Element lifetimes nft drops
+
+nft drops these lifetimes of an element without an error, through JSON and text,
+in nftables 1.1.6 and 1.1.7 (ADR 0010):
+
+- `expires` on the element of a `set`, `map`, or `meter` statement: nft sends
+  the kernel only the element's `timeout`, so the entry takes the set's default
+  timeout, or never expires when the set has none. The schema rejects the field
+  there, and the error points to `timeout`. An element listed in a set, a map,
+  or an `add element` command takes an `expires`.
+- `timeout` or `expires` on an element nested in a statement's element, as in
+  `{ "&" = [ { elem = …; } 255 ]; }`. The schema rejects both.
+- `timeout = 0` on any element: nft takes 0 as unset, so the set's default
+  applies. Input commands take a positive `timeout`. nft's JSON has no spelling
+  for text's `timeout never`. An element without a `timeout` never expires in a
+  set without a default one; in a set with a default, give it a long `timeout`,
+  such as ten years.
+
+The schema also rejects a lifetime on a `map` statement's `data`, where nft drops
+`expires` and refuses `timeout` ("Data expression timeouts are not supported").
+Give the key the `timeout`.
+
+nft lists a lifetime in whole seconds, so one below a second is listed as 0, in
+a statement too, and it lists `timeout never` as 18446744073709551. Read-back
+accepts both values. The `statement-element-expires-dropped` and
+`element-zero-timeout-takes-default` cases of `integration-nft-misbehaviour`
+assert that nft still drops them.
+
 #### Resets before another command
 
 In one batch, nft runs a `reset` of a counter, quota, set, map, or rule only

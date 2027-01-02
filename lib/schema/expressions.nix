@@ -51,6 +51,12 @@ let
   # (json.c set_elem_expr_json).
   elemStatementKeys = builtins.attrNames statements.statefulBodiesByTag;
 
+  # An element's `timeout` as input: nft takes 0 as unset, so the element
+  # would get the set's default.
+  elemInputTimeout = types.ints.positive // {
+    description = "positive integer of seconds; nft takes 0 as unset and applies the set's default timeout";
+  };
+
   /*
     Fixed-point recursion so bodies and the top-level `expression` type can
     reference each other. Submodule/oneOf/listOf store their children
@@ -483,14 +489,18 @@ let
       # An element as input: nft's JSON parser ignores the statements nft
       # lists beside its value, so it takes none.
       elemBody = discriminatedSubmodule {
-        options = elemOptions;
+        options = elemOptions // {
+          timeout = elemOptions.timeout // {
+            type = types.nullOr elemInputTimeout;
+          };
+        };
         forbidKeys = elemStatementKeys;
         description = "element body without ${conjoin "or" elemStatementKeys}, which nft ignores on JSON input and lists in Read-back";
       };
 
       # An element as Read-back lists it, with the statements nft lists as
       # keys beside `val`. The text renderer refuses them, as text would
-      # load them.
+      # load them. A `timeout` of 0 is a lifetime below a second.
       elemReadBackBody = submodule {
         options =
           elemOptions

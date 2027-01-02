@@ -644,6 +644,190 @@ in
       inspect = "nft list table ip t";
       misbehaviour = "table ip t {\n\tset c {\n\t\ttype ipv4_addr\n\t\tcounter\n\t\telements = { 10.0.0.1 counter packets 0 bytes 0,\n\t\t\t     10.0.0.2 counter packets 0 bytes 0 }\n\t}\n\n\tset o {\n\t\ttype ipv4_addr\n\t\telements = { 10.0.0.3, 10.0.0.4,\n\t\t\t     10.0.0.5, 10.0.0.6 }\n\t}\n}\n";
     }
+    # nft sends the kernel only the `timeout` of a statement's element, so
+    # a rule written with `expires` adds entries that never expire, or that
+    # take the set's default timeout. It drops both lifetimes of an element
+    # nested in that element too. The schema rejects each.
+    {
+      name = "statement-element-expires-dropped";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables =
+        let
+          source.payload = {
+            protocol = "ip";
+            field = "saddr";
+          };
+          expiring = val: {
+            elem = {
+              inherit val;
+              expires = 30;
+            };
+          };
+          timed = val: {
+            elem = {
+              inherit val;
+              timeout = 30;
+            };
+          };
+          addToSet = elem: {
+            set = {
+              op = "add";
+              set = "@s";
+              inherit elem;
+            };
+          };
+          masked = element: {
+            "&" = [
+              element
+              255
+            ];
+          };
+          scope = {
+            family = "ip";
+            table = "t";
+          };
+          dynamic = {
+            type = "ipv4_addr";
+            size = 9;
+            flags = [
+              "timeout"
+              "dynamic"
+            ];
+          };
+          rule = statement: {
+            add.rule = scope // {
+              chain = "c";
+              expr = [ statement ];
+            };
+          };
+        in
+        [
+          {
+            add.table = {
+              family = "ip";
+              name = "t";
+            };
+          }
+          { add.set = scope // dynamic // { name = "s"; }; }
+          {
+            add.map =
+              scope
+              // dynamic
+              // {
+                name = "m";
+                map = "mark";
+              };
+          }
+          {
+            add.chain = scope // {
+              name = "c";
+            };
+          }
+          (rule (addToSet (expiring source)))
+          (rule (addToSet (masked (expiring source))))
+          (rule (addToSet (masked (timed source))))
+          (rule (addToSet {
+            elem.val = expiring source;
+          }))
+          (rule (addToSet {
+            elem.val = timed source;
+          }))
+          (rule {
+            map = {
+              op = "add";
+              map = "@m";
+              elem = expiring source;
+              data = expiring 7;
+            };
+          })
+          (rule {
+            meter = {
+              name = "mt";
+              key = expiring source;
+              stmt.counter = null;
+            };
+          })
+        ];
+      inspect = "nft list chain ip t c";
+      misbehaviour = "table ip t {\n\tchain c {\n\t\tadd @s { ip saddr }\n\t\tadd @s { ip saddr & 0.0.0.255 }\n\t\tadd @s { ip saddr & 0.0.0.255 }\n\t\tadd @s { ip saddr }\n\t\tadd @s { ip saddr }\n\t\tadd @m { ip saddr : 0x00000007 }\n\t\tadd @mt { ip saddr counter }\n\t}\n}\n";
+    }
+    # nft takes an element's `timeout` of 0 as unset, in a set's elements
+    # and in a statement, so the set's default applies. The schema takes a
+    # positive one on input. The listing drops the time left, which varies.
+    {
+      name = "element-zero-timeout-takes-default";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables =
+        let
+          scope = {
+            family = "ip";
+            table = "t";
+          };
+        in
+        [
+          {
+            add.table = {
+              family = "ip";
+              name = "t";
+            };
+          }
+          {
+            add.set = scope // {
+              name = "s";
+              type = "ipv4_addr";
+              size = 9;
+              flags = [
+                "timeout"
+                "dynamic"
+              ];
+              timeout = 3600;
+              elem = [
+                {
+                  elem = {
+                    val = "10.0.0.1";
+                    timeout = 0;
+                  };
+                }
+              ];
+            };
+          }
+          {
+            add.chain = scope // {
+              name = "c";
+            };
+          }
+          {
+            add.rule = scope // {
+              chain = "c";
+              expr = [
+                {
+                  set = {
+                    op = "add";
+                    set = "@s";
+                    elem.elem = {
+                      val.payload = {
+                        protocol = "ip";
+                        field = "saddr";
+                      };
+                      timeout = 0;
+                    };
+                  };
+                }
+              ];
+            };
+          }
+        ];
+      inspect = ''
+        nft -j list table ip t \
+          | jq -c '.nftables[] | (.set.elem // empty | .[].elem
+            | { val, timeout, expiresByDefault: (.expires > 60) }),
+            (.rule.expr // empty | .[].set.elem)'
+      '';
+      misbehaviour = ''
+        {"val":"10.0.0.1","timeout":null,"expiresByDefault":true}
+        {"payload":{"protocol":"ip","field":"saddr"}}
+      '';
+    }
     /*
       nft 1.1.6's JSON parser ignores a handle on `add rule`, so the rule
       lands at the end of the chain instead of after rule 3. nft 1.1.7, like
