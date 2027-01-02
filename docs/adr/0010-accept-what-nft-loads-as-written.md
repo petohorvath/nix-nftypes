@@ -18,7 +18,7 @@ The schema accepts every form that the `nft` parser of a tested package set (the
   - an element statement, such as a counter, in an input command, which `nft`'s JSON parser drops;
   - a set's or map's `comment` in an input command, which `nft`'s JSON parser drops;
   - a number as a stateful object Reference, such as `{ "ct helper" = 5; }`, which `nft` loads as a reference to the object named `"5"`;
-  - an `op = "in"` match that is no flag test, set membership, or `meta hour` range (such as `meta mark`, `comp flags`, a masked left side, or a range or prefix on a bitmask key), which `nft` loads as an exact comparison, range, or prefix match instead of `(left & flags) != 0`.
+  - an `op = "in"` match that is no flag test, set membership, or `meta hour` range (such as `meta mark`, `comp flags`, a masked left side, or a range or prefix on a bitmask key), which `nft` loads as an exact comparison, range, or prefix match instead of `(left & flags) != 0`. Read-back accepts one more form, a left side that combines two bitmask keys, because `nft` lists it.
 - Every stateful object Reference is a name or a map expression. A number in a name position is likelier a mistake than a name, the string `"5"` still names that object, and `{ quota = 5; }` was already rejected. The schema also rejects forms `nft` refuses on load, which need no fixture: a Reference such as `{ secmark = true; }`, a `reset` of anything but a TCP option, a flowtable hook other than `ingress`, and a bare list as the data of a map lookup or vmap.
 - Raw attrsets still reach `nft` unvalidated (ADR 0003), so these rejections protect validated values only.
 

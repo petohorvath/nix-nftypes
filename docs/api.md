@@ -328,8 +328,10 @@ For a raw `op = "in"` match, the schema accepts a bare bitmask key against
 flags, a set or set reference on the right, and a `meta hour` range (which nft
 lists with `op = "in"` in Read-back). Any other input `op = "in"` match is
 rejected because nft loads an exact comparison, range, or prefix match instead
-of `(left & flags) != 0`; Read-back accepts every `op = "in"` match that nft
-lists.
+of `(left & flags) != 0`. A listed rule may also hold an `op = "in"` match whose
+left side combines two bitmask keys, such as
+`ct state | (ct state & established)`, because nft lists that flag test so. nft
+loads the listing itself as an exact comparison.
 
 Together they cover nft's seven match operators. Each validates its match
 statement when called, as the statement builders do (see

@@ -1,7 +1,8 @@
 /*
   The statement schema. `readBack` builds the statements Read-back lists,
   over `expressions` that do the same: they add `xt`, which nft lists for
-  a rule an xtables tool added but its JSON parser rejects as input.
+  a rule an xtables tool added but its JSON parser rejects as input, and
+  they accept the `in` matches that only a listing holds.
 */
 {
   lib,
@@ -171,26 +172,51 @@ let
     left: right: tagOf left == "meta" && (left.meta.key or null) == "hour" && tagOf right == "range";
 
   /*
-    Whether an input match with `op = "in"` does what it says in nft:
-    - a flag test `(left & flags) != 0` on a bare bitmask key (`tcp flags`,
-      `ct state`, `ct status`, `ct label`, or `ct event`), where `right` is
-      neither a set nor a range or prefix (which nft never linearizes
-      through `netlink_gen_flagcmp`);
+    How many bare bitmask keys `v` holds as operands of `&`, `|`, and `^`,
+    at any depth, `v` itself included.
+  */
+  countBitmaskKeys =
+    v:
+    let
+      tag = tagOf v;
+    in
+    if isBitmaskKey v then
+      1
+    else if
+      builtins.elem tag [
+        "&"
+        "|"
+        "^"
+      ]
+    then
+      lib.foldl' (count: operand: count + countBitmaskKeys operand) 0 (lib.toList v.${tag})
+    else
+      0;
+
+  /*
+    Whether a match with `op = "in"` does what it says in nft:
     - set membership when `right` is a set or `"@name"` reference;
     - a `meta hour` range, which nft lists with `op = "in"` in Read-back
-      and loads as a range match.
+      and loads as a range match;
+    - a flag test `(left & flags) != 0` on a bare bitmask key (`tcp flags`,
+      `ct state`, `ct status`, `ct label`, or `ct event`), where `right` is
+      no range or prefix.
 
     For any other key or a masked left side, nft loads an exact comparison
-    instead of a flag test (a Known difference, ADR 0010). Read-back accepts
-    any `op = "in"` that nft lists (such as a binary operation of two
-    bitmask keys, which nft can list as `in` even though reloading it would
-    load an exact comparison).
+    instead of a flag test (a Known difference, ADR 0010).
+
+    Read-back also accepts an operation that holds two bitmask keys, such
+    as `ct state | (ct state & established)`. nft lists its flag test with
+    `op = "in"` (`relational_binop_postprocess` in
+    src/netlink_delinearize.c), though it loads that listing as an exact
+    comparison. An operation on one bitmask key is never listed so, as nft
+    folds its constant masks into the flags.
   */
   isValidInMatch =
     left: right:
     isSet right
     || isMetaHourRange left right
-    || (isBitmaskKey left && !(isSet right || isRangeOrPrefix right));
+    || (!(isRangeOrPrefix right) && (isBitmaskKey left || (readBack && countBitmaskKeys left >= 2)));
 
   # Its own name, as the generated schema tests read a type's name to
   # build a value it takes: a string, which `expr`'s name gives, isn't a
@@ -428,8 +454,7 @@ let
 
     matchBody = internal.discriminatedSubmodule {
       invariant =
-        body:
-        readBack || (body.op or null) != "in" || isValidInMatch (body.left or null) (body.right or null);
+        body: (body.op or null) != "in" || isValidInMatch (body.left or null) (body.right or null);
       description = "match body whose `in` operator tests a bare bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or `ct event`) against flags, matches a set or set reference, or matches a `meta hour` range; for any other key or a masked left side, write `op = \"!=\"` with `left = { \"&\" = [ key flags ]; }` and `right = 0` (or `ne (expr.bitAnd key flags) 0` in the DSL, combining several flags with `expr.bitOr`; for `ct label`, test bare `ct label` directly since nft reads `0` as bit 0)";
       options = {
         left = mkOption {

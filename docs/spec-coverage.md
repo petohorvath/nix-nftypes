@@ -225,10 +225,12 @@ label`, and `ct event`) and the right side is flags. For any other key (such as
 (`left & mask`), or a range or prefix on the right, nft loads an exact
 comparison, range, or prefix match instead; a set on the right loads a set
 lookup (or `==` for a singleton set other than `ct state`).
-`types.statementBodies.matchBody` rejects non-flag `op = "in"` matches on
-input, while keeping raw `in` with a set or `"@name"` reference and `meta hour`
-ranges (which nft lists with `op = "in"` in Read-back); Read-back accepts every
-`op = "in"` match that nft lists, and `dsl.hasAnyFlag` refuses sets too. The `in-match-loads-exact-comparison` case of
+`types.statementBodies.matchBody` rejects non-flag `op = "in"` matches, while
+keeping raw `in` with a set or `"@name"` reference and `meta hour` ranges (which
+nft lists with `op = "in"` in Read-back). `dsl.hasAnyFlag` refuses sets too. A
+listed rule also accepts a left side that combines two bitmask keys, such as
+`ct state | (ct state & established)`, which nft lists with `op = "in"` but
+loads as an exact comparison. The `in-match-loads-exact-comparison` case of
 `integration-nft-misbehaviour` asserts that nft still loads an exact
 comparison, set lookup, or range match for a non-bitmask key, `comp flags`, a
 masked left side, a set, a singleton set, and a range.

@@ -4790,6 +4790,15 @@ textDriftTests
           ];
         }
       ];
+      ctState.ct.key = "state";
+      combinedCtState."&" = [
+        ctState
+        ctState
+      ];
+      stateRange.range = [
+        "established"
+        "new"
+      ];
       accepts = stmt: helpers.validates nftlib.types.statement stmt;
       acceptsReadBack =
         stmt:
@@ -4877,24 +4886,48 @@ textDriftTests
             ];
           }
         );
-        # nft can also list `op = "in"` for a binary operation of two
-        # bitmask keys; Read-back accepts it while input rejects it.
-        combinedBitmaskInput = accepts (
+        # nft also lists `op = "in"` for an operation that holds two bitmask
+        # keys. Read-back accepts it, while input rejects it.
+        combinedBitmaskInput = accepts (match combinedCtState "new");
+        combinedBitmaskReadBack = acceptsReadBack (match combinedCtState "new");
+        nestedBitmaskReadBack = acceptsReadBack (
           match {
-            "&" = [
-              { ct.key = "state"; }
-              { ct.key = "state"; }
+            "|" = [
+              {
+                "&" = [
+                  ctState
+                  "established"
+                ];
+              }
+              {
+                "&" = [
+                  ctState
+                  "related"
+                ];
+              }
             ];
           } "new"
         );
-        combinedBitmaskReadBack = acceptsReadBack (
+        tcpFlagsListReadBack = acceptsReadBack (
+          match tcpFlags [
+            "syn"
+            "ack"
+          ]
+        );
+        # nft loads a bare listed rule as an add, so it takes no `in` match
+        # that nft never lists.
+        metaMarkReadBack = acceptsReadBack (match metaMark 2);
+        combinedMarkReadBack = acceptsReadBack (
           match {
             "&" = [
-              { ct.key = "state"; }
-              { ct.key = "state"; }
+              metaMark
+              metaMark
             ];
-          } "new"
+          } 2
         );
+        maskedTcpFlagsReadBack = acceptsReadBack (match maskedTcpFlags "syn");
+        ctStateRangeReadBack = acceptsReadBack (match ctState stateRange);
+        combinedBitmaskRangeReadBack = acceptsReadBack (match combinedCtState stateRange);
         # Non-bitmask keys and masked/concat left sides are rejected.
         metaMarkScalar = accepts (match metaMark 2);
         metaMarkList = accepts (
@@ -4981,6 +5014,13 @@ textDriftTests
         metaHourRangeReadBack = true;
         combinedBitmaskInput = false;
         combinedBitmaskReadBack = true;
+        nestedBitmaskReadBack = true;
+        tcpFlagsListReadBack = true;
+        metaMarkReadBack = false;
+        combinedMarkReadBack = false;
+        maskedTcpFlagsReadBack = false;
+        ctStateRangeReadBack = false;
+        combinedBitmaskRangeReadBack = false;
         metaMarkScalar = false;
         metaMarkList = false;
         tcpDportScalar = false;
