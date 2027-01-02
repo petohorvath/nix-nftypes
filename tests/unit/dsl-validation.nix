@@ -3293,6 +3293,67 @@ in
     expectedError.msg = "nix-nftypes: dsl\\.ruleset: .*reset.*last command";
   };
 
+  # A raw attrset reaches nft's plural kinds, which the schema leaves out.
+  # nft drops them as it drops the singular ones.
+  testRulesetRawPluralResetOrder =
+    let
+      scope = {
+        family = "inet";
+        table = "t";
+      };
+      accepts = commands: (builtins.tryEval (toJson (dsl.ruleset commands))).success;
+      verdicts = plural: {
+        beforeTable = accepts [
+          plural
+          (dsl.table "inet" "t" { })
+        ];
+        beforeElementReset = accepts [
+          plural
+          (dsl.reset.element (
+            scope
+            // {
+              name = "s";
+              elements = [ "10.0.0.1" ];
+            }
+          ))
+        ];
+        last = accepts [
+          (dsl.table "inet" "t" { })
+          plural
+        ];
+      };
+      onlyLast = {
+        beforeTable = false;
+        beforeElementReset = false;
+        last = true;
+      };
+    in
+    {
+      expr = {
+        counters = verdicts { reset.counters = scope; };
+        quotas = verdicts { reset.quotas = scope; };
+        rules = verdicts { reset.rules = scope; };
+        # Without a body, it resets the counters of every table.
+        allCounters = verdicts { reset.counters = null; };
+      };
+      expected = {
+        counters = onlyLast;
+        quotas = onlyLast;
+        rules = onlyLast;
+        allCounters = onlyLast;
+      };
+    };
+
+  testRulesetRawPluralResetBeforeCommandNamesTheRule = {
+    expr = toJson (
+      dsl.ruleset [
+        { reset.counters.family = "inet"; }
+        { flush.ruleset = null; }
+      ]
+    );
+    expectedError.msg = "nix-nftypes: dsl\\.ruleset: .*reset.*`counters`.*last command";
+  };
+
   testRulesetAcceptsResetLast = {
     expr = toJson (
       dsl.ruleset [

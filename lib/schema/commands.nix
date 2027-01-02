@@ -37,8 +37,10 @@ let
     In one batch, nft (1.1.6 and 1.1.7, JSON and text) runs a reset of a
     counter, quota, set, map, or rule only as the batch's last command:
     followed by any other command, it resets nothing and nft still exits
-    0. A reset of an element runs anywhere. `types.ruleset` and
-    `dsl.ruleset` both apply this rule.
+    0. The same holds for its plural kinds `counters`, `quotas`, and
+    `rules`, which the schema does not model but a raw command in
+    `dsl.ruleset` can hold. A reset of an element runs anywhere.
+    `types.ruleset` and `dsl.ruleset` both apply this rule.
   */
   resetOrder =
     let
@@ -49,11 +51,16 @@ let
         "map"
         "rule"
       ];
+      lastOnlyPluralKinds = [
+        "counters"
+        "quotas"
+        "rules"
+      ];
       isLastOnlyReset =
         entry:
         builtins.isAttrs entry
         && builtins.isAttrs (entry.reset or null)
-        && lib.any (kind: entry.reset ? ${kind}) lastOnlyKinds;
+        && lib.any (kind: entry.reset ? ${kind}) (lastOnlyKinds ++ lastOnlyPluralKinds);
     in
     {
       # The kinds in prose, "counter, …, or rule", for messages.

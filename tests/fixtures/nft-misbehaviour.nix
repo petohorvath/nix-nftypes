@@ -1230,6 +1230,102 @@ in
       misbehaviour = "table inet t {\n\tset s {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\tauto-merge\n\t\telements = { 10.0.0.1 }\n\t}\n}\n";
     }
     /*
+      The plural kinds, which only a raw command reaches, behave the same.
+      The subject's resets drop in one batch, each followed by another
+      command, and the first listing shows the state unchanged. Each then
+      runs in a batch of its own, and the second listing shows it reset.
+    */
+    {
+      name = "reset-plural-before-another-command-resets-nothing";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables = [
+        { add.table = table; }
+        {
+          add.counter = {
+            family = "inet";
+            table = "t";
+            name = "n";
+            packets = 1;
+            bytes = 2;
+          };
+        }
+        {
+          add.quota = {
+            family = "inet";
+            table = "t";
+            name = "q";
+            bytes = 100;
+            used = 50;
+            inv = true;
+          };
+        }
+        {
+          add.chain = {
+            family = "inet";
+            table = "t";
+            name = "c";
+          };
+        }
+        {
+          add.rule = {
+            family = "inet";
+            table = "t";
+            chain = "c";
+            expr = [
+              {
+                counter = {
+                  packets = 3;
+                  bytes = 4;
+                };
+              }
+            ];
+          };
+        }
+      ];
+      subject.nftables =
+        map
+          (kind: {
+            reset.${kind} = {
+              family = "inet";
+              table = "t";
+            };
+          })
+          [
+            "counters"
+            "quotas"
+            "rules"
+          ]
+        ++ [
+          {
+            add.table = {
+              family = "inet";
+              name = "x";
+            };
+          }
+        ];
+      inspect = ''
+        state() {
+          nft -j list table inet t | jq -c '[
+            .nftables[]
+            | (.counter // empty | .packets),
+              (.quota // empty | .used),
+              (.rule // empty | .expr[0].counter.packets)
+          ]'
+        }
+        nft -j -f "$subject" >/dev/null
+        state
+        jq -c '.nftables[] | select(.reset) | { nftables: [ . ] }' "$subject" \
+          | while read -r batch; do
+              printf '%s' "$batch" | nft -j -f - >/dev/null
+            done
+        state
+      '';
+      misbehaviour = ''
+        [1,50,3]
+        [0,0,0]
+      '';
+    }
+    /*
       The payload parser looks a field up among all of a protocol's
       templates, the `meta l4proto` dependency's included, so `ip l4proto`
       loads as the header bits at offset 0: `ip version` and `ip

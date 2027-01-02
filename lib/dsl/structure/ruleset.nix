@@ -118,8 +118,9 @@ in
     any other child.
 
     It also throws when a reset of a counter, quota, set, map, or rule is
-    not the last command, built or raw: nft runs one only there, and
-    anywhere else resets nothing yet still exits 0.
+    not the last command, built or raw, a raw plural reset such as
+    `reset.counters` included: nft runs one only there, and anywhere else
+    resets nothing yet still exits 0.
   */
   ruleset =
     children:
@@ -135,6 +136,6 @@ in
         if resetOrder.isRunAsWritten commands then
           commands
         else
-          fail "a reset of a ${resetOrder.kindsText} must be the last command; nft resets nothing for one placed earlier";
+          fail "a reset of a ${resetOrder.kindsText}, or of several, such as `counters`, must be the last command; nft resets nothing for one placed earlier";
     };
 }

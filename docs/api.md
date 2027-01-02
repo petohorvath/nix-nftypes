@@ -820,8 +820,9 @@ In one batch, nft runs a `reset` of a counter, quota, set, map, or rule only as
 the last command: followed by any other command, it resets nothing, and nft
 still exits 0. `types.ruleset` rejects a ruleset with such a reset anywhere
 else, and `dsl.ruleset` throws for one, whether a builder or a raw attrset made
-it. Give each one a ruleset of its own, or put it last. `reset.element` runs
-anywhere.
+it, and for a raw reset of nft's plural kinds `counters`, `quotas`, and `rules`,
+which nft drops the same way. Give each one a ruleset of its own, or put it
+last. `reset.element` runs anywhere.
 
 Each namespace offers only the kinds that nft runs as written, measured on
 nftables 1.1.6 and 1.1.7:
