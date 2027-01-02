@@ -3077,6 +3077,70 @@ textDriftTests
     expected = ''{"reset":{"tcp option":{"name":"sack-perm"}}}'';
   };
 
+  # nft strips the whole option whatever field, bit range, or SACK block
+  # of it the statement names. It lists an option kind it has no name for as the
+  # empty range.
+  testResetStmtRejectsPartOfAnOption = {
+    expr =
+      map
+        (
+          option:
+          helpers.validates nftlib.types.statement {
+            reset."tcp option" = option;
+          }
+        )
+        [
+          { name = "maxseg"; }
+          { name = "sack"; }
+          { name = "sack0"; }
+          {
+            name = "maxseg";
+            field = null;
+          }
+          {
+            base = 123;
+            offset = 0;
+            len = 0;
+          }
+          {
+            name = "maxseg";
+            field = "size";
+          }
+          {
+            base = 2;
+            offset = 16;
+            len = 16;
+          }
+          {
+            base = 2;
+            offset = 0;
+            len = 8;
+          }
+          {
+            base = 2;
+            offset = 16;
+            len = 0;
+          }
+          { name = "sack1"; }
+          { name = "sack2"; }
+          { name = "sack3"; }
+        ];
+    expected = [
+      true
+      true
+      true
+      true
+      true
+      false
+      false
+      false
+      false
+      false
+      false
+      false
+    ];
+  };
+
   # nft's reset statement strips a TCP option and refuses anything else
   # ("Illegal TCP optstrip argument").
   testResetStmtRejectsOtherExpressions = {
@@ -3319,6 +3383,65 @@ textDriftTests
         true
       ];
     };
+
+  # nft drops a snapshot length and a queue threshold from a log without
+  # a group, which writes to the kernel log.
+  testLogGroupFieldsNeedAGroup = {
+    expr = map (log: helpers.validates nftlib.types.statement { inherit log; }) [
+      {
+        group = 0;
+        snaplen = 64;
+        queue-threshold = 5;
+      }
+      {
+        prefix = "x";
+        snaplen = null;
+        queue-threshold = null;
+      }
+      { snaplen = 64; }
+      { queue-threshold = 5; }
+      { snaplen = 0; }
+      {
+        group = null;
+        snaplen = 64;
+      }
+    ];
+    expected = [
+      true
+      true
+      false
+      false
+      false
+      false
+    ];
+  };
+
+  # nft drops a code without a type and answers port-unreachable.
+  testRejectCodeNeedsAType = {
+    expr = map (reject: helpers.validates nftlib.types.statement { inherit reject; }) [
+      {
+        type = "icmp";
+        expr = "host-unreachable";
+      }
+      {
+        type = "icmpv6";
+        expr = "admin-prohibited";
+      }
+      { expr = null; }
+      { expr = "admin-prohibited"; }
+      {
+        type = null;
+        expr = "admin-prohibited";
+      }
+    ];
+    expected = [
+      true
+      true
+      true
+      false
+      false
+    ];
+  };
 
   /*
     Statement rules nft enforces across fields: a log group excludes a

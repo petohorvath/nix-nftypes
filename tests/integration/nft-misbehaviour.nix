@@ -89,6 +89,7 @@ lib.listToAttrs (
       "set-comment-ignored-on-json"
       "set-flag-loads-as-assignment-in-text"
       "statement-element-expires-dropped"
+      "statement-fields-ignored-on-json"
       "tunnel-dport-loads-as-sport"
     ];
   };

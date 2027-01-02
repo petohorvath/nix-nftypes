@@ -284,6 +284,26 @@ because nft lists it. The `ordered-meta-hour-wraps-at-utc-midnight` case of
 `integration-nft-misbehaviour` loads the four operators at UTC+1 and UTC-5 and
 asserts that nft still doesn't correct the wrap.
 
+#### Statement fields nft ignores
+
+nftables 1.1.6 and 1.1.7 ignore part of each of these statements and report no
+error, so the schema rejects them (ADR 0010):
+
+| Statement                                                                                | nft result                                      |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `log` with a `snaplen` or `queue-threshold` and no `group`                               | logs to the kernel log without either           |
+| `reject` with a code, `expr`, and no `type`                                              | answers with the default code, port-unreachable |
+| `reset` of a TCP option with a `field`, or with a `base` and a nonzero `offset` or `len` | strips the whole option                         |
+| `reset` of one SACK block, `sack1` to `sack3`                                            | strips the whole `sack` option                  |
+
+A `log` with a `group`, a `reject` code with the type `icmp`, `icmpv6`, or
+`icmpx`, and a `reset` of any other option by `name` alone load as written. nft
+lists a `reset` of an option kind it has no name for as
+`{ base = 123; offset = 0; len = 0; }`, so the schema keeps a `base` whose
+`offset` and `len` are both 0. The
+`statement-fields-ignored-on-json` case of `integration-nft-misbehaviour`
+asserts that nft still ignores each part.
+
 ### 2. Schema intentionally more permissive
 
 Some parser conditions depend on large lookup tables or relationships between

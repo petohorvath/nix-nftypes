@@ -2632,9 +2632,12 @@ rec {
         })
       ];
     }
-    # Log flags, `last`, extension header existence, queue numbers, and
-    # negative integers. `last used` lists the time since the rule last
-    # matched, so the probe drops its seconds (../helpers/probes/nft.nix).
+    /*
+      Log flags and group fields, TCP option resets, `last`, extension
+      header existence, queue numbers, and negative integers. `last used`
+      lists the time since the rule last matched, so the probe drops its
+      seconds (../helpers/probes/nft.nix).
+    */
     {
       name = "statement-spellings";
       children = [
@@ -2658,11 +2661,24 @@ rec {
                 snaplen = 64;
               })
               (dsl.log {
+                group = 2;
+                queueThreshold = 5;
+              })
+              (dsl.log {
                 flags = [
                   "all"
                   "tcp options"
                 ];
               })
+              (dsl.resetStmt (dsl.expr.tcpOption { name = "maxseg"; }))
+              # An option kind nft has no name for.
+              (dsl.resetStmt (
+                dsl.expr.tcpOptionRaw {
+                  base = 123;
+                  offset = 0;
+                  len = 0;
+                }
+              ))
               dsl.last.auto
               (dsl.last { used = -1; })
               (dsl.last { used = 0; })

@@ -94,6 +94,15 @@ let
     "expressionBodies.ipsecBody.dir"
   ];
 
+  # Fields the body's check accepts only beside another one: nft ignores
+  # a log's snaplen and queue threshold without a group, and a reject's
+  # code without an ICMP type.
+  besideFields = {
+    "statementBodies.logBody|1.queue-threshold".group = 1;
+    "statementBodies.logBody|1.snaplen".group = 1;
+    "statementBodies.rejectBody|1.expr".type = "icmpx";
+  };
+
   # For a field whose members the body's check accepts only beside
   # another value, the body each member is tested in.
   memberBodies = {
@@ -131,6 +140,7 @@ let
         // {
           range = expectedRanges.${field.path} or null;
           requiredByCheck = builtins.elem field.path requiredByCheck;
+          beside = besideFields.${field.path} or { };
         }
       )
     )
@@ -191,6 +201,11 @@ generatedTests
   testExpectedRangesAreTheRangeFields = {
     expr = map (field: field.path) (builtins.filter optionTree.isRange fields);
     expected = builtins.attrNames expectedRanges;
+  };
+
+  testBesideFieldsExist = {
+    expr = builtins.attrNames (removeAttrs besideFields (map (field: field.path) fields));
+    expected = [ ];
   };
 
   testNotGeneratedFieldsExist = {

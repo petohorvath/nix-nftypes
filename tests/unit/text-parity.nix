@@ -1080,6 +1080,21 @@ in
     expected = "add rule ip t c log prefix \"DROP \" level info\n";
   };
 
+  # nft lists an option kind it has no name for by its number and an empty
+  # range, and its text takes the number alone.
+  testResetTcpOptionByKind = {
+    expr = ruleIn "ip" [
+      {
+        reset."tcp option" = {
+          base = 123;
+          offset = 0;
+          len = 0;
+        };
+      }
+    ];
+    expected = "add rule ip t c reset tcp option 123\n";
+  };
+
   # nft loads a log prefix of 1 to 127 bytes.
   testLogPrefixBoundaryLengths =
     let
