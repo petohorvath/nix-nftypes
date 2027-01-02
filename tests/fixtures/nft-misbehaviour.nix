@@ -1368,6 +1368,60 @@ in
       inspect = "nft list chain inet t c";
       misbehaviour = "table inet t {\n\tchain c {\n\t\tip version 0 ip hdrlength 6\n\t}\n}\n";
     }
+    # nft's JSON parser reads an extension header's `offset` only for a
+    # field of rt0, so these matches load as if they had none. The schema
+    # takes an `offset` only there.
+    {
+      name = "exthdr-offset-ignored";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables =
+        let
+          exthdrRule = exthdr: right: {
+            add.rule = {
+              family = "ip6";
+              table = "t";
+              chain = "c";
+              expr = [
+                {
+                  match = {
+                    op = "==";
+                    left.exthdr = exthdr // {
+                      offset = 1;
+                    };
+                    inherit right;
+                  };
+                }
+              ];
+            };
+          };
+        in
+        [
+          {
+            add.table = {
+              family = "ip6";
+              name = "t";
+            };
+          }
+          {
+            add.chain = {
+              family = "ip6";
+              table = "t";
+              name = "c";
+            };
+          }
+          (exthdrRule {
+            name = "srh";
+            field = "sid[1]";
+          } "2001:db8::1")
+          (exthdrRule {
+            name = "frag";
+            field = "nexthdr";
+          } 6)
+          (exthdrRule { name = "frag"; } true)
+        ];
+      inspect = "nft list chain ip6 t c";
+      misbehaviour = "table ip6 t {\n\tchain c {\n\t\tsrh sid[1] 2001:db8::1\n\t\tfrag nexthdr tcp\n\t\texthdr frag exists\n\t}\n}\n";
+    }
     /*
       nft maps JSON `op = "in"` to OP_IMPLICIT, which emits a flag test
       `(left & flags) != 0` only for a bare key whose datatype has

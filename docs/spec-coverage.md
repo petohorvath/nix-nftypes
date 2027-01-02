@@ -304,6 +304,15 @@ lists a `reset` of an option kind it has no name for as
 `statement-fields-ignored-on-json` case of `integration-nft-misbehaviour`
 asserts that nft still ignores each part.
 
+#### Extension header `offset`
+
+nft's JSON parser reads an extension header's `offset` only for a field of
+`rt0`, where it adds the number to the field's index, so `addr[1]` with
+`offset = 1` loads as `addr[2]`. It ignores the `offset` of every other header
+and of an existence check, in nftables 1.1.6 and 1.1.7, and the schema rejects
+it there. The `exthdr-offset-ignored` case of `integration-nft-misbehaviour`
+asserts that nft still ignores it.
+
 ### 2. Schema intentionally more permissive
 
 Some parser conditions depend on large lookup tables or relationships between
@@ -314,6 +323,9 @@ fields. The schema checks useful local types but leaves the final condition to
 - tunnel source and destination fields must form one same-family pair;
 - set/map datatypes are strings rather than exhaustive enums;
 - `concat` does not enforce its minimum of two operands;
+- a field of an `rt0` extension header needs an `offset`, and nft's JSON parser
+  fails without one (`Object item not found: offset`), while text loads the
+  field;
 - `mangle.key` takes the keys nft's parser takes there, `ip option` and
   `sctp chunk` included, though the kernel refuses to change either with
   `Operation not supported`;

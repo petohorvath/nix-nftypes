@@ -95,9 +95,13 @@ let
   ];
 
   # Fields the body's check accepts only beside another one: nft ignores
-  # a log's snaplen and queue threshold without a group, and a reject's
-  # code without an ICMP type.
+  # a log's snaplen and queue threshold without a group, a reject's code
+  # without an ICMP type, and an `offset` on anything but a field of rt0.
   besideFields = {
+    "expressionBodies.exthdrBody.offset" = {
+      name = "rt0";
+      field = "addr[1]";
+    };
     "statementBodies.logBody|1.queue-threshold".group = 1;
     "statementBodies.logBody|1.snaplen".group = 1;
     "statementBodies.rejectBody|1.expr".type = "icmpx";

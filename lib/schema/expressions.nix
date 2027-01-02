@@ -188,7 +188,9 @@ let
         payloadNamedBody
       ];
 
-      exthdrBody = submodule {
+      # nft's JSON parser reads `offset` only for a field of rt0
+      # (json_parse_exthdr_expr), and ignores it elsewhere.
+      exthdrBody = discriminatedSubmodule {
         options = {
           name = mkOption {
             type = types.str;
@@ -202,9 +204,12 @@ let
           offset = mkOption {
             type = types.nullOr types.ints.unsigned;
             default = null;
-            description = "offset (only for rt0)";
+            description = "number added to an rt0 field's index";
           };
         };
+        invariant =
+          body: (body.offset or null) == null || (body.name or null) == "rt0" && (body.field or null) != null;
+        description = "exthdr body with offset only for a field of rt0";
       };
 
       # TCP option has two forms (parser_json.c:745-785):

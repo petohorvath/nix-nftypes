@@ -220,6 +220,7 @@ but loads the same rule:
 | reset of a TCP option `{ base = N; offset = 0; len = 0; }`            | `reset tcp option N`                                                                                                       |
 | last `used = -1`, `used = N`                                          | `last used never`, `last used Nms`                                                                                         |
 | exthdr with no `field`                                                | `exthdr frag`                                                                                                              |
+| exthdr `rt0` with an `offset`                                         | `rt0 addr[2]` for `addr[1]` and `offset = 1`                                                                               |
 | queue `num` other than a number or range                              | `queue to symhash mod 2`                                                                                                   |
 | queue `flags` with no `num`                                           | `queue bypass`                                                                                                             |
 | fwd with `family` and `addr`                                          | `fwd ip to 192.0.2.1 device "eth0"`; JSON ignores either alone                                                             |
@@ -263,6 +264,8 @@ their JSON meaning, and names the field:
   supported"), while text, which can't write the family, would load.
 - `exthdr name`: an existence check of `rt0`, `rt2`, or `srh`; nft's text
   checks only `hbh`, `rt`, `frag`, `dst`, and `mh`.
+- `exthdr offset`: on a field of `rt0`, an `offset` that leads to anything but
+  `addr[1]` or `addr[2]`, the only `rt0` fields nft's text spells.
 - `last used`: a time below -1, which JSON loads as a huge one.
 - `log flags`: a value that is no log flag.
 

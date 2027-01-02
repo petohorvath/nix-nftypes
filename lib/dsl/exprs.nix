@@ -212,9 +212,10 @@ in
     } { inherit type; };
 
   /*
-    Reference an IPv6 extension header. Takes `name`, the header, and the
-    optional refinements `field` and `offset`. Returns an exthdr
-    expression.
+    Reference an IPv6 extension header. Takes `name`, the header, and
+    optionally `field` and `offset`. Only a field of `rt0` takes an
+    `offset`, and nft's JSON fails without one there; 0 is the field
+    itself. Returns an exthdr expression.
   */
   exthdr = expression.fromFields { name = "exthdr"; };
 

@@ -67,6 +67,7 @@ lib.listToAttrs (
       "element-statements-ignored-on-json"
       "element-with-two-lifetimes-keeps-one"
       "element-zero-timeout-takes-default"
+      "exthdr-offset-ignored"
       "hour-datatype-fails-in-text"
       "in-match-loads-exact-comparison"
       "integer-strings-misread-in-text"

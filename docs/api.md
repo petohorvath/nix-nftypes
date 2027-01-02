@@ -278,7 +278,10 @@ leaf. The other `dsl.expr` builders are:
 
 - header options and extension headers: `expr.tcpOption`, `expr.tcpOptionRaw`,
   `expr.ipOption`, `expr.sctpChunk`, `expr.dccpOption`, which takes the option
-  type number, and `expr.exthdr`, for an IPv6 extension header;
+  type number, and `expr.exthdr`, for an IPv6 extension header. nft's JSON
+  requires an `offset` for a field of `rt0`, which it adds to the field's index:
+  `{ name = "rt0"; field = "addr[1]"; offset = 1; }` is `addr[2]`, and
+  `offset = 0` the field itself. No other header takes one;
 - structure: `expr.concat`, `expr.prefix`, `expr.range`, `expr.set`,
   `expr.setRef`, `expr.map`, and `expr.elem`;
 - generated values: `expr.numgen`, `expr.jhash`, and `expr.symhash`;

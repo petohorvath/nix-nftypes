@@ -2634,7 +2634,7 @@ rec {
     }
     /*
       Log flags and group fields, TCP option resets, `last`, extension
-      header existence, queue numbers, and negative integers. `last used`
+      headers, queue numbers, and negative integers. `last used`
       lists the time since the rule last matched, so the probe drops its
       seconds (../helpers/probes/nft.nix).
     */
@@ -2688,6 +2688,22 @@ rec {
               (dsl.eq (dsl.expr.exthdr { name = "rt"; }) true)
               (dsl.eq (dsl.expr.exthdr { name = "dst"; }) true)
               (dsl.eq (dsl.expr.exthdr { name = "mh"; }) true)
+              # nft lists rt0's addresses as srh's `sid`.
+              (dsl.eq (dsl.expr.exthdr {
+                name = "rt0";
+                field = "addr[1]";
+                offset = 0;
+              }) "2001:db8::1")
+              (dsl.eq (dsl.expr.exthdr {
+                name = "rt0";
+                field = "addr[1]";
+                offset = 1;
+              }) "2001:db8::2")
+              (dsl.eq (dsl.expr.exthdr {
+                name = "rt0";
+                field = "reserved";
+                offset = 2;
+              }) "2001:db8::3")
               (dsl.eq meta.mark (-1))
               (dsl.inSet meta.mark (
                 dsl.expr.set [
