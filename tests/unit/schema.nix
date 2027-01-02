@@ -1891,6 +1891,61 @@ textDriftTests
       };
     };
 
+  # nft's JSON parser reads an extension header's `offset` only for a field
+  # of rt0, and its printer never writes one. Read-back omits it.
+  testExthdrOffsetIsOnlyForRt0Fields = {
+    expr =
+      map
+        (
+          exthdr:
+          helpers.validates nftlib.types.expression {
+            exthdr = {
+              name = "rt0";
+            }
+            // exthdr;
+          }
+        )
+        [
+          {
+            field = "addr[1]";
+            offset = 1;
+          }
+          {
+            field = "addr[1]";
+            offset = null;
+          }
+          { field = "addr[1]"; }
+          { }
+          { offset = 1; }
+          { offset = 0; }
+          {
+            name = "srh";
+            field = "sid[1]";
+            offset = 1;
+          }
+          {
+            name = "frag";
+            field = "nexthdr";
+            offset = 0;
+          }
+          {
+            name = "frag";
+            offset = 1;
+          }
+        ];
+    expected = [
+      true
+      true
+      true
+      true
+      false
+      false
+      false
+      false
+      false
+    ];
+  };
+
   # nft's JSON parser never reads the ct expression's `family`, and its
   # printer never writes one, so the ct body has none.
   testCtHasNoFamily = {

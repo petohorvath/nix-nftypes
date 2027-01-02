@@ -1390,6 +1390,32 @@ let
     ) ctKeysNeedingDir
   );
 
+  # `expr.exthdr` takes the `offset` nft reads, and no other.
+  exthdrOffsetTests = {
+    testExprExthdrTakesRt0Offset = {
+      expr = dsl.expr.exthdr {
+        name = "rt0";
+        field = "addr[1]";
+        offset = 1;
+      };
+      expected.exthdr = {
+        name = "rt0";
+        field = "addr[1]";
+        offset = 1;
+      };
+    };
+    testExprExthdrOffsetOnOtherHeaderThrows = {
+      expr = force (
+        dsl.expr.exthdr {
+          name = "srh";
+          field = "sid[1]";
+          offset = 1;
+        }
+      );
+      expectedError.msg = "nix-nftypes: dsl\\.expr\\.exthdr: not of type `exthdr body with offset only for a field of rt0'";
+    };
+  };
+
   # `expr.ct`, `expr.rt`, and `expr.osf` build a key with its Refinement;
   # without one, each key has a Field leaf, so the constructor throws and
   # points to it.
@@ -3704,6 +3730,7 @@ in
 // statementBuilderTests
 // expressionBuilderTests
 // ctDirectionTests
+// exthdrOffsetTests
 // unrefinedConstructorTests
 // referenceBodyTests
 // matchOperatorTests

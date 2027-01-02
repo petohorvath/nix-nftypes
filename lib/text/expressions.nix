@@ -704,6 +704,29 @@ let
     else
       renderHeaderField "exthdr field" field;
 
+  # rt0's fields, in the order of nft's templates (src/exthdr.c).
+  rt0Fields = [
+    "reserved"
+    "addr[1]"
+    "addr[2]"
+  ];
+
+  /*
+    The field of an rt0 header with an `offset`, which nft's JSON parser
+    adds to the field's index. Text spells only the addresses, and both
+    parsers wrap an index past 255, so any other sum is refused.
+  */
+  renderRt0FieldAt =
+    offset: field:
+    let
+      index = lib.lists.findFirstIndex (known: known == field) null rt0Fields;
+      offsetIndex = index + lib.toInt (safeInteger "exthdr offset" offset);
+    in
+    if index != null && (offsetIndex == 1 || offsetIndex == 2) then
+      builtins.elemAt rt0Fields offsetIndex
+    else
+      primitives.refuseNoTextSpelling "exthdr offset" "nft's text spells only `addr[1]` and `addr[2]` of rt0, and the offset counts from the field through `reserved`, `addr[1]`, and `addr[2]`.";
+
   # nft's extension headers (src/exthdr.c).
   exthdrNames = exthdrExistenceNames ++ [
     "rt0"
@@ -718,6 +741,8 @@ let
         "exthdr ${body.name}"
       else
         primitives.refuseNoTextSpelling "exthdr name" "nft's text checks only ${lib.concatStringsSep ", " exthdrExistenceNames} for existence."
+    else if body.name == "rt0" && (body.offset or null) != null then
+      "rt0 ${renderRt0FieldAt body.offset body.field}"
     else
       "${primitives.wordOf exthdrNames "exthdr name" body.name} ${renderExthdrField body.field}";
 

@@ -336,6 +336,19 @@ let
       };
     };
 
+  # An ip6 rule that compares an extension header expression.
+  exthdrText =
+    exthdr:
+    ruleIn "ip6" [
+      {
+        match = {
+          left = { inherit exthdr; };
+          op = "==";
+          right = "::1";
+        };
+      }
+    ];
+
   # nft requires a transport protocol match before a NAT or tproxy port.
   tcpMatch = {
     match = {
@@ -2529,6 +2542,99 @@ in
       }
     ];
     expectedError.msg = helpers.refusals.noTextSpelling "exthdr name";
+  };
+
+  # nft's JSON parser adds rt0's `offset` to the index of the field, in the
+  # order `reserved`, `addr[1]`, `addr[2]`, and ignores it on other headers.
+  testExthdrOffset = {
+    expr = map exthdrText [
+      {
+        name = "rt0";
+        field = "addr[1]";
+      }
+      {
+        name = "rt0";
+        field = "addr[1]";
+        offset = 0;
+      }
+      {
+        name = "rt0";
+        field = "addr[1]";
+        offset = 1;
+      }
+      {
+        name = "rt0";
+        field = "addr[2]";
+        offset = 0;
+      }
+      {
+        name = "rt0";
+        field = "reserved";
+        offset = 1;
+      }
+      {
+        name = "rt0";
+        field = "reserved";
+        offset = 2;
+      }
+      {
+        name = "srh";
+        field = "sid[1]";
+        offset = 1;
+      }
+    ];
+    expected = [
+      "add rule ip6 t c rt0 addr[1] == ::1\n"
+      "add rule ip6 t c rt0 addr[1] == ::1\n"
+      "add rule ip6 t c rt0 addr[2] == ::1\n"
+      "add rule ip6 t c rt0 addr[2] == ::1\n"
+      "add rule ip6 t c rt0 addr[1] == ::1\n"
+      "add rule ip6 t c rt0 addr[2] == ::1\n"
+      "add rule ip6 t c srh sid[1] == ::1\n"
+    ];
+  };
+
+  # nft's text spells only rt0's addresses, and nft wraps an offset of 256
+  # to 0.
+  testExthdrOffsetToReserved = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "reserved";
+      offset = 0;
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+  };
+  testExthdrOffsetPastLastAddress = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "addr[2]";
+      offset = 1;
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+  };
+  testExthdrOffsetWraps = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "addr[1]";
+      offset = 256;
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+  };
+  testExthdrOffsetOfUnknownField = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "addr[257]";
+      offset = 0;
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+  };
+  testExthdrOffsetThatIsNoInteger = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "addr[1]";
+      offset = "01";
+    };
+    expectedError.msg = helpers.refusals.integer "exthdr offset";
   };
 
   # nft's text lexes `-1` as a minus sign; quoted, it is the symbol JSON
