@@ -403,7 +403,11 @@ let
           "1:2"
         ];
       };
-      testRefusesListedNatAddressWithPort = refuses (misreadNat "nat addr") { dnat.addr = [ "1:2" ]; };
+      # A bare list in `dnat.addr` is refused before NAT adjacency checks,
+      # because text has no list expression there.
+      testRefusesListedNatAddressWithPort = refuses (noTextSpelling "expression") {
+        dnat.addr = [ "1:2" ];
+      };
       testRefusesNestedNatPortWithAddress = refuses (misreadNat "nat port") {
         dnat.port.elem.val = "::8080";
       };
@@ -502,6 +506,66 @@ let
           }
         ]);
         expected = "add rule inet t c dnat to [2001:db8::1]:ssh\n";
+      };
+      # Non-bitmask top-level match RHS stays comma-separated so nft
+      # rejects it with the same bitmask error as JSON instead of ORing
+      # addresses, ports, or interface names with `|`.
+      testNonBitmaskMatchRhsListStaysComma = {
+        expr =
+          map
+            (
+              match:
+              nftlib.toText (rawRule [
+                { inherit match; }
+                { accept = null; }
+              ])
+            )
+            [
+              {
+                left.payload = {
+                  protocol = "ip";
+                  field = "saddr";
+                };
+                op = "in";
+                right = [
+                  "10.0.0.1"
+                  "10.0.0.2"
+                ];
+              }
+              {
+                left.payload = {
+                  protocol = "tcp";
+                  field = "dport";
+                };
+                op = "==";
+                right = [
+                  22
+                  80
+                ];
+              }
+              {
+                left.meta.key = "iifname";
+                op = "in";
+                right = [
+                  "lo"
+                  "eth0"
+                ];
+              }
+              {
+                left.meta.key = "l4proto";
+                op = "==";
+                right = [
+                  "tcp"
+                  "udp"
+                ];
+              }
+            ];
+        expected = [
+          "add rule inet t c ip saddr 10.0.0.1, 10.0.0.2 accept\n"
+          "add rule inet t c tcp dport == 22, 80 accept\n"
+          "add rule inet t c meta iifname \"lo\", \"eth0\" accept\n"
+          "add rule inet t c meta l4proto == tcp, udp accept\n"
+        ];
       };
     };
 

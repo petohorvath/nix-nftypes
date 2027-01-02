@@ -3052,6 +3052,1204 @@ in
     expectedError.msg = helpers.refusals.setExpression;
   };
 
+  # ---- combined flag lists -------------------------------------------
+
+  testFlagListInAnonymousSet = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right.set = [
+            [
+              "fin"
+              "psh"
+              "urg"
+            ]
+          ];
+        };
+      }
+      { drop = null; }
+    ];
+    expected = "add rule inet t c tcp flags == { fin | psh | urg } drop\n";
+  };
+
+  testFlagListInNamedSet = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "fin"
+            "psh"
+            "urg"
+          ]
+          [ "syn" ]
+        ];
+      };
+    };
+    expected = "add set inet t s { type tcp_flag; elements = { fin | psh | urg, syn }; }\n";
+  };
+
+  testFlagListInTypeofBitmaskSet = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type.typeof.payload = {
+          protocol = "tcp";
+          field = "flags";
+        };
+        elem = [
+          [
+            "fin"
+            "psh"
+            "urg"
+          ]
+        ];
+      };
+    };
+    expected = "add set inet t s { typeof tcp flags; elements = { fin | psh | urg }; }\n";
+  };
+
+  # `add element` carries no set type, so text can't tell a bitmask set
+  # from an IP or port set where `|` would silently fold non-bitmask
+  # values; every bare list in `add element` is refused.
+  testFlagListInAddElementRefused = {
+    expr = one {
+      add.element = {
+        family = "inet";
+        table = "t";
+        name = "flag_set";
+        elem = [
+          [
+            "fin"
+            "psh"
+            "urg"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "element";
+  };
+
+  testFlagListInAddElementElemValRefused = {
+    expr = one {
+      add.element = {
+        family = "inet";
+        table = "t";
+        name = "flag_set";
+        elem = [
+          {
+            elem = {
+              val = [
+                "fin"
+                "syn"
+              ];
+              comment = "scan";
+            };
+          }
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "element";
+  };
+
+  testFlagListInAddElementBinopRefused = {
+    expr = one {
+      add.element = {
+        family = "inet";
+        table = "t";
+        name = "flag_set";
+        elem = [
+          {
+            "|" = [
+              "fin"
+              [
+                "psh"
+                "urg"
+              ]
+            ];
+          }
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "expression";
+  };
+
+  # A bare two-item list directly in a set or map stays a map pair, while
+  # a two-item list as that pair's key renders as one flag combination.
+  testFlagListMapPairKey = {
+    expr = one {
+      add.map = {
+        family = "inet";
+        table = "t";
+        name = "m";
+        type = "tcp_flag";
+        map = "verdict";
+        elem = [
+          [
+            [
+              "fin"
+              "syn"
+            ]
+            { drop = null; }
+          ]
+          [
+            [
+              "fin"
+              "psh"
+              "urg"
+            ]
+            { accept = null; }
+          ]
+        ];
+      };
+    };
+    expected = "add map inet t m { type tcp_flag : verdict; elements = { fin | syn : drop, fin | psh | urg : accept }; }\n";
+  };
+
+  # JSON takes a bare list in a map element's data only as an operand of an
+  # operation, whatever the data type.
+  testFlagListInMapValueOperation = {
+    expr = one {
+      add.map = {
+        family = "inet";
+        table = "t";
+        name = "m";
+        type = "inet_service";
+        map = [
+          "ipv4_addr"
+          "tcp_flag"
+        ];
+        elem = [
+          [
+            80
+            {
+              concat = [
+                "10.0.0.1"
+                {
+                  "|" = [
+                    "fin"
+                    [
+                      "syn"
+                      "ack"
+                    ]
+                  ];
+                }
+              ];
+            }
+          ]
+        ];
+      };
+    };
+    expected = "add map inet t m { type inet_service : ipv4_addr . tcp_flag; elements = { 80 : 10.0.0.1 . fin | (syn | ack) }; }\n";
+  };
+
+  testFlagListMapValueRefused = {
+    expr = one {
+      add.map = {
+        family = "inet";
+        table = "t";
+        name = "m";
+        type = "inet_service";
+        map = "tcp_flag";
+        elem = [
+          [
+            80
+            [
+              "fin"
+              "syn"
+            ]
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "map element value";
+  };
+
+  testFlagListInElemVal = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        flags = [ "timeout" ];
+        elem = [
+          {
+            elem = {
+              val = [
+                "fin"
+                "syn"
+              ];
+              timeout = 60;
+              comment = "scan";
+            };
+          }
+          {
+            elem = {
+              val = [
+                "fin"
+                "psh"
+                "urg"
+              ];
+              comment = "xmas";
+            };
+          }
+        ];
+      };
+    };
+    expected = "add set inet t s { type tcp_flag; flags timeout; elements = { fin | syn timeout 60s comment \"scan\", fin | psh | urg comment \"xmas\" }; }\n";
+  };
+
+  testFlagListInElemValAnonymousSet = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right.set = [
+            {
+              elem = {
+                val = [
+                  "fin"
+                  "syn"
+                ];
+                comment = "scan";
+              };
+            }
+            "rst"
+          ];
+        };
+      }
+      { drop = null; }
+    ];
+    expected = "add rule inet t c tcp flags == { fin | syn comment \"scan\", rst } drop\n";
+  };
+
+  testFlagListInBinopInsideSet = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right.set = [
+            {
+              "|" = [
+                "fin"
+                [
+                  "psh"
+                  "urg"
+                ]
+              ];
+            }
+          ];
+        };
+      }
+      { drop = null; }
+    ];
+    expected = "add rule inet t c tcp flags == { fin | (psh | urg) } drop\n";
+  };
+
+  testFlagListInBinopOutsideSet = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right."&" = [
+            "fin"
+            [
+              "fin"
+              "syn"
+            ]
+          ];
+        };
+      }
+      { drop = null; }
+    ];
+    expected = "add rule inet t c tcp flags == fin & (fin | syn) drop\n";
+  };
+
+  testFlagListInBinopLeftSide = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left."&" = [
+            {
+              payload = {
+                protocol = "tcp";
+                field = "flags";
+              };
+            }
+            [
+              "fin"
+              "syn"
+            ]
+          ];
+          op = "==";
+          right = [
+            "fin"
+            "syn"
+          ];
+        };
+      }
+      { drop = null; }
+    ];
+    expected = "add rule inet t c tcp flags & (fin | syn) == fin, syn drop\n";
+  };
+
+  testFlagListSingleItemWithInnerBinop = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right."&" = [
+            "fin"
+            [
+              {
+                "|" = [
+                  "fin"
+                  "syn"
+                ];
+              }
+            ]
+          ];
+        };
+      }
+      { drop = null; }
+    ];
+    expected = "add rule inet t c tcp flags == fin & (fin | syn) drop\n";
+  };
+
+  testFlagListNested = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            [
+              "fin"
+              "psh"
+            ]
+            "urg"
+            "ack"
+          ]
+          [
+            "fin"
+            [
+              "psh"
+              "urg"
+            ]
+            "ack"
+          ]
+        ];
+      };
+    };
+    expected = "add set inet t s { type tcp_flag; elements = { fin | psh | urg | ack, fin | (psh | urg) | ack }; }\n";
+  };
+
+  testFlagListInConcatSet = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = [
+          "ipv4_addr"
+          "tcp_flag"
+        ];
+        elem = [
+          {
+            concat = [
+              "10.0.0.1"
+              [
+                "fin"
+                "syn"
+              ]
+            ];
+          }
+        ];
+      };
+    };
+    expected = "add set inet t s { type ipv4_addr . tcp_flag; elements = { 10.0.0.1 . fin | syn }; }\n";
+  };
+
+  # Top-level match RHS keeps nft's comma list syntax so bitmask matches
+  # load identically and non-bitmask keys still fail in nft as in JSON.
+  testFlagListInMatchIn = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "in";
+          right = [
+            "syn"
+            "ack"
+          ];
+        };
+      }
+      { accept = null; }
+    ];
+    expected = "add rule inet t c tcp flags syn, ack accept\n";
+  };
+
+  testFlagListNestedInMatch = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right = [
+            [
+              "fin"
+              "syn"
+            ]
+            "ack"
+          ];
+        };
+      }
+    ];
+    expected = "add rule inet t c tcp flags == fin, syn, ack\n";
+  };
+
+  testFlagListMangleCtEvent = {
+    expr = ruleIn "inet" [
+      {
+        mangle = {
+          key.ct.key = "event";
+          value = [
+            "new"
+            "related"
+          ];
+        };
+      }
+    ];
+    expected = "add rule inet t c ct event set new | related\n";
+  };
+
+  # These flags are keywords in nft's text, which needs them quoted.
+  testFlagListKeywordFlags = {
+    expr = ruleIn "inet" [
+      {
+        mangle = {
+          key.ct.key = "event";
+          value = [
+            "mark"
+            "helper"
+            "secmark"
+            "new"
+          ];
+        };
+      }
+    ];
+    expected = "add rule inet t c ct event set \"mark\" | \"helper\" | \"secmark\" | new\n";
+  };
+
+  testFlagKeywordMangleCtEvent = {
+    expr = ruleIn "inet" [
+      {
+        mangle = {
+          key.ct.key = "event";
+          value = "mark";
+        };
+      }
+    ];
+    expected = "add rule inet t c ct event set \"mark\"\n";
+  };
+
+  testFlagListKeywordFlagsInSet = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "ct_event";
+        elem = [
+          [
+            "new"
+            "mark"
+            "label"
+          ]
+        ];
+      };
+    };
+    expected = "add set inet t s { type ct_event; elements = { new | \"mark\" | label }; }\n";
+  };
+
+  # A one-item bare list on a non-bitmask match RHS has no comma form and
+  # would load as a plain value in text where JSON rejects it.
+  testNonBitmaskOneItemMatchRhsListRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "ip";
+            field = "saddr";
+          };
+          op = "==";
+          right = [ "10.0.0.1" ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  # Outside top-level match RHS, a bare list on any non-bitmask key or
+  # datatype is refused: `|` would silently OR ports, addresses, or names.
+  testNonBitmaskAnonymousSetListRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "dport";
+          };
+          op = "==";
+          right.set = [
+            [
+              22
+              80
+              443
+            ]
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testNonBitmaskNamedSetListRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "ipv4_addr";
+        elem = [
+          [
+            "10.0.0.1"
+            "10.0.0.2"
+            "10.0.0.4"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testNonBitmaskElemValListRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "inet_service";
+        elem = [
+          {
+            elem = {
+              val = [
+                22
+                80
+              ];
+              comment = "ports";
+            };
+          }
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testNonBitmaskBinopListRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left."&" = [
+            { meta.key = "mark"; }
+            [
+              1
+              2
+            ]
+          ];
+          op = "==";
+          right = 3;
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "expression";
+  };
+
+  testNonBitmaskMangleListRefused = {
+    expr = ruleIn "inet" [
+      {
+        mangle = {
+          key.meta.key = "mark";
+          value = [
+            1
+            2
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "mangle value";
+  };
+
+  testNonBitmaskConcatComponentListRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = [
+          "ipv4_addr"
+          "tcp_flag"
+        ];
+        elem = [
+          {
+            concat = [
+              [
+                "10.0.0.1"
+                "10.0.0.2"
+              ]
+              "syn"
+            ];
+          }
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  # `comp flags` and `vxlan flags` use nft's unqualified `bitmask` type,
+  # whose basetype is `integer`, so JSON rejects bare lists for them too.
+  testUnqualifiedBitmaskSetListRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type.typeof.payload = {
+          protocol = "vxlan";
+          field = "flags";
+        };
+        elem = [
+          [
+            1
+            2
+            4
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  # Positions where JSON itself rejects a bare list: left operand or third
+  # operand of a binop, and all that is nested in one, range endpoint, set
+  # statement element, or an item that is no flag constant.
+  testFlagListLeftBinopOperandRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right."|" = [
+            [
+              "fin"
+              "syn"
+            ]
+            "urg"
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListThirdBinopOperandRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right."|" = [
+            "fin"
+            "syn"
+            [
+              "psh"
+              "urg"
+            ]
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListNestedInLeftBinopOperandRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right."^" = [
+            {
+              "|" = [
+                "fin"
+                [
+                  "syn"
+                  "ack"
+                ]
+              ];
+            }
+            "urg"
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListNestedInMatchLeftRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left."^" = [
+            {
+              "&" = [
+                {
+                  payload = {
+                    protocol = "tcp";
+                    field = "flags";
+                  };
+                }
+                [
+                  "fin"
+                  "syn"
+                ]
+              ];
+            }
+            "fin"
+          ];
+          op = "==";
+          right = 0;
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "expression";
+  };
+
+  testFlagListBooleanItemInSetRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right.set = [
+            [
+              true
+              2
+              4
+            ]
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListBooleanItemInMatchRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right = [
+            true
+            2
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  # Items that text would load where JSON rejects the list, or as other
+  # flags.
+  testFlagListCatchAllItemRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "*"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testFlagListReferenceItemRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "fin"
+            "@s"
+            "urg"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testFlagListConstantWordItemRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "fin"
+            "tcp"
+            "urg"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testFlagListNegativeItemRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "fin"
+            (-1)
+            "urg"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testFlagListKeyItemRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "fin"
+            { meta.key = "mark"; }
+            "urg"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testFlagListShiftCountRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [
+          [
+            "fin"
+            {
+              "<<" = [
+                "syn"
+                [ 1 ]
+              ];
+            }
+            "urg"
+          ]
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testFlagListReferenceItemInMatchRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right = [ "@s" ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListRangeItemInMatchRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right = [
+            {
+              range = [
+                1
+                2
+              ];
+            }
+            "ack"
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListNonConstantItemInSetRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right.set = [
+            [
+              {
+                range = [
+                  1
+                  2
+                ];
+              }
+              "ack"
+              "urg"
+            ]
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testFlagListRangeEndRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        flags = [ "interval" ];
+        elem = [
+          {
+            range = [
+              "fin"
+              [
+                "fin"
+                "syn"
+              ]
+            ];
+          }
+        ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "expression";
+  };
+
+  testFlagListSetStmtElemRefused = {
+    expr = ruleIn "inet" [
+      {
+        set = {
+          op = "add";
+          elem = [
+            "fin"
+            "syn"
+          ];
+          set = "@s";
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "expression";
+  };
+
+  # An empty bare list has no text spelling: JSON evaluates it to zero of
+  # the key's type (`""` for `ifname`, `0x0` for `tcp_flag`), while text's
+  # `0` loads `"0"` for `ifname`.
+  testEmptyFlagListInAnonymousSetRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right.set = [ [ ] ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testEmptyFlagListInNamedSetRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [ [ ] ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testEmptyFlagListInAddElementRefused = {
+    expr = one {
+      add.element = {
+        family = "inet";
+        table = "t";
+        name = "flag_set";
+        elem = [ [ ] ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "element";
+  };
+
+  testEmptyFlagListInElemValRefused = {
+    expr = one {
+      add.set = {
+        family = "inet";
+        table = "t";
+        name = "s";
+        type = "tcp_flag";
+        elem = [ { elem.val = [ ]; } ];
+      };
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
+
+  testEmptyFlagListInBinopRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          op = "==";
+          right."|" = [
+            "fin"
+            [ ]
+          ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testEmptyFlagListInQuotedSlotRefused = {
+    expr = ruleIn "inet" [
+      {
+        match = {
+          left.meta.key = "iifname";
+          op = "==";
+          right = [ ];
+        };
+      }
+    ];
+    expectedError.msg = helpers.refusals.noTextSpelling "match right";
+  };
+
+  testMangleConstantWordInFlagListRefused = {
+    expr = ruleIn "inet" [
+      {
+        mangle = {
+          key.ct.key = "event";
+          value = [
+            "new"
+            "tcp"
+          ];
+        };
+      }
+    ];
+    expectedError.msg = "the keyword `tcp` in a value to set";
+  };
+
   # ---- ruleset envelope (multi-command) -------------------------------
   testRulesetMultiCommand = {
     expr = toText {

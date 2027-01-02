@@ -227,9 +227,31 @@ but loads the same rule:
 | NAT `type_flags` with `concat`                                        | `snat ip addr . port to …`                                                                                                 |
 | NAT `type_flags` `prefix` or `interval`                               | nothing: `prefix` only changes nft's listing, and nft derives `interval` from the map                                      |
 | a negative integer                                                    | quoted, `"-1"`, the symbol JSON loads                                                                                      |
+| a list of flags                                                       | `fin \| psh \| urg`, in parentheses inside an operation, or `fin, psh, urg` as the right side of a match                   |
+| the `ct event` flags `mark`, `helper`, and `secmark`                  | quoted, `"mark"`, as they are keywords in text; bare in `add element`, which nft rejects                                   |
 
 The text renderer refuses the values that nft's text grammar can't spell with
 their JSON meaning, and names the field:
+
+- the field of the position, such as `set element`, `match right`, or
+  `expression`: a bare list, unless the renderer knows that it combines
+  flags. In JSON a list is one value, and nft takes it only for constant
+  flags of the types `tcp_flag`, `ct_state`, `ct_status`, `ct_event`, and
+  `ct_label`. So the renderer refuses:
+  - a list for any other type, where `|` would combine ports or addresses;
+  - a list in an `add element` command, which doesn't carry the set's type,
+    and one inside an operation in a `set` or `map` statement, unless an
+    operand is a key with flags, such as `tcp flags`;
+  - an empty list, and one that holds anything but flag names, integers from
+    0, and operations on them: a boolean, a range, a key, `*`, a reference,
+    or a protocol name such as `tcp`;
+  - a list where JSON takes none: a map element's data, the element of a `set`
+    or `map` statement, a range end, a shift count, and every operand but the
+    second of two.
+
+  Combine flags with `dsl.expr.bitOr`, which renders in all of these. A match
+  on a list of several values of another type does render, as
+  `tcp dport 22, 80`, and nft rejects it, as it rejects the JSON.
 
 - `nat flags`: `netmap` with a port, with another flag, or on `masquerade`
   and `redirect`. `prefix to` takes no port, and nft's text sets the flags
@@ -347,7 +369,10 @@ interface name as well:
 - both ends of a range, as in `meta hour "10:00"-"12:00"`;
 - the address of a prefix, as in `meta iifname "010"/8`;
 - the operands of a binary operation, on either side of a match, and the value
-  the operation is compared with, as in `meta skuid & "010" == "020"`.
+  the operation is compared with, as in `meta skuid & "010" == "020"`;
+- the items of a top-level match right-hand list, as in
+  `meta iifname "lo", "eth0"` (which nft rejects as non-bitmask, as it rejects
+  the JSON).
 
 The string of any other Expression key, payload field, or datatype renders bare,
 as in `ct state established`: nft reads `010` as 8 for it from JSON too.
@@ -381,9 +406,9 @@ references and the catch-all element `*` keep their bare spelling, as in JSON.
 
 Where the renderer can't tell a value's type, as in an `add element` command,
 which doesn't carry its set's type, the value keeps the bare-token check, and
-a string, also one in a range, prefix, or operation, must be one that nft's
-lexer reads as that string: a name, an IPv4, IPv6, or MAC address, a `@name`
-reference, or `*`. The renderer refuses any
+a string, also one in a range, prefix, operation, or bare list, must be one
+that nft's lexer reads as that string: a name, an IPv4, IPv6, or MAC address,
+a `@name` reference, or `*`. The renderer refuses any
 other string, because bare, `010` loads as `8`, `0x10` as `16`, `a|b` as `c`,
 and `$lan` takes a host `define`. Give a number as an integer, or declare the
 elements with the set, whose type lets the renderer quote them. Time strings

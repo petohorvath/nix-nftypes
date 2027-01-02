@@ -1062,6 +1062,268 @@ rec {
       ];
     }
 
+    /*
+      A bare list expression is one OR-ed bitmask value in JSON across
+      anonymous and named bitmask sets, `elem` wrappers, binary operations,
+      concatenations, maps, and `ct event` mangles; text joins it with `|`
+      (parenthesised inside tighter operators) or keeps nft's comma form on
+      a match's right side so every form loads the same. Each `tcp_flag`
+      hash set or map holds one element because nft does not sort bitmask
+      set elements when listing.
+    */
+    {
+      name = "combined-flag-lists";
+      children = [
+        (dsl.table "inet" "t" {
+          sets = {
+            scan_list = {
+              type = "tcp_flag";
+              elements = [
+                [
+                  "fin"
+                  "psh"
+                  "urg"
+                ]
+              ];
+            };
+            scan_typeof = {
+              type.typeof = tcp.flags;
+              elements = [
+                [
+                  "fin"
+                  "psh"
+                  "urg"
+                ]
+              ];
+            };
+            scan_single = {
+              type = "tcp_flag";
+              elements = [ [ "syn" ] ];
+            };
+            scan_elem_two = {
+              type = "tcp_flag";
+              flags = [ "timeout" ];
+              elements = [
+                (dsl.expr.elem {
+                  val = [
+                    "fin"
+                    "syn"
+                  ];
+                  timeout = 60;
+                  comment = "scan";
+                })
+              ];
+            };
+            scan_elem_three = {
+              type = "tcp_flag";
+              elements = [
+                (dsl.expr.elem {
+                  val = [
+                    "fin"
+                    "psh"
+                    "ack"
+                  ];
+                  comment = "three";
+                })
+              ];
+            };
+            scan_binop = {
+              type = "tcp_flag";
+              elements = [
+                (dsl.expr.bitOr "rst" [
+                  "ack"
+                  "urg"
+                ])
+              ];
+            };
+            states = {
+              type = "ct_state";
+              elements = [
+                [
+                  "established"
+                  "related"
+                  "new"
+                ]
+              ];
+            };
+            statuses = {
+              type = "ct_status";
+              elements = [
+                [
+                  "seen-reply"
+                  "assured"
+                  "confirmed"
+                ]
+              ];
+            };
+            events = {
+              type = "ct_event";
+              elements = [
+                [
+                  "new"
+                  "related"
+                  "destroy"
+                ]
+              ];
+            };
+            addr_flags = {
+              type = [
+                "ipv4_addr"
+                "tcp_flag"
+              ];
+              elements = [
+                (dsl.expr.concat [
+                  "10.0.0.1"
+                  [
+                    "fin"
+                    "syn"
+                  ]
+                ])
+              ];
+            };
+          };
+          maps = {
+            flag_data = {
+              type = "mark";
+              dataType = "tcp_flag";
+              elements = [
+                [
+                  1
+                  (dsl.expr.bitOr "fin" [
+                    "syn"
+                    "ack"
+                  ])
+                ]
+              ];
+            };
+            action_pair = {
+              type = "tcp_flag";
+              dataType = "verdict";
+              elements = [
+                [
+                  [
+                    "fin"
+                    "syn"
+                  ]
+                  drop
+                ]
+              ];
+            };
+            action_elem = {
+              type = "tcp_flag";
+              dataType = "verdict";
+              flags = [ "timeout" ];
+              elements = [
+                [
+                  (dsl.expr.elem {
+                    val = [
+                      "fin"
+                      "psh"
+                      "urg"
+                    ];
+                    timeout = 60;
+                    comment = "xmas";
+                  })
+                  accept
+                ]
+              ];
+            };
+          };
+          chains.c.rules = [
+            [
+              (dsl.inSet tcp.flags [
+                [
+                  "fin"
+                  "psh"
+                  "urg"
+                ]
+              ])
+              drop
+            ]
+            [
+              (dsl.inSet tcp.flags [
+                (dsl.expr.elem {
+                  val = [
+                    "fin"
+                    "syn"
+                  ];
+                  comment = "scan";
+                })
+              ])
+              drop
+            ]
+            [
+              (dsl.inSet tcp.flags [
+                (dsl.expr.elem {
+                  val = [
+                    "fin"
+                    "psh"
+                    "ack"
+                  ];
+                  comment = "three";
+                })
+              ])
+              drop
+            ]
+            [
+              (dsl.inSet tcp.flags [
+                (dsl.expr.bitOr "rst" [
+                  "ack"
+                  "urg"
+                ])
+              ])
+              drop
+            ]
+            [
+              (dsl.eq tcp.flags (
+                dsl.expr.bitAnd "fin" [
+                  "fin"
+                  "syn"
+                ]
+              ))
+              drop
+            ]
+            [
+              (dsl.eq (dsl.expr.bitAnd tcp.flags [
+                "fin"
+                "syn"
+              ]) (dsl.expr.bitOr "fin" "syn"))
+              drop
+            ]
+            [
+              (dsl.hasAnyFlag tcp.flags [
+                "syn"
+                "ack"
+              ])
+              accept
+            ]
+            [
+              (dsl.hasAnyFlag ct.state [
+                "established"
+                "related"
+              ])
+              accept
+            ]
+            [
+              (dsl.mangle ct.event [
+                "new"
+                "related"
+              ])
+            ]
+            [
+              (dsl.mangle ct.event [
+                "mark"
+                "helper"
+                "secmark"
+                "new"
+              ])
+            ]
+            [ (dsl.mangle ct.event "mark") ]
+          ];
+        })
+      ];
+    }
+
     # -- NAT and tproxy targets ------------------------------------------
     # An IPv6 address before a port is bracketed in text; without the
     # brackets, `2001:db8::1:80` loads as another address with no port.

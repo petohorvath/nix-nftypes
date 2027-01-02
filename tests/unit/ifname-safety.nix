@@ -680,6 +680,53 @@ let
       expr = toText (rawElementCommand [ { elem.val = "010"; } ]);
       expectedError.msg = refusals.unidentified "element";
     };
+    testElementCommandRefusesMisreadStringInList = {
+      expr = toText (rawElementCommand [
+        [
+          "fin"
+          "010"
+          "urg"
+        ]
+      ]);
+      expectedError.msg = refusals.unidentified "element";
+    };
+    testElementCommandRefusesMisreadStringInElemList = {
+      expr = toText (rawElementCommand [
+        {
+          elem.val = [
+            "fin"
+            "010"
+          ];
+        }
+      ]);
+      expectedError.msg = refusals.unidentified "element";
+    };
+    testElementCommandRefusesMisreadStringInBinopList = {
+      expr = toText (rawElementCommand [
+        {
+          "|" = [
+            "fin"
+            [
+              "010"
+              "urg"
+            ]
+          ];
+        }
+      ]);
+      expectedError.msg = refusals.unidentified "element";
+    };
+    testElementCommandRefusesMisreadStringInMapKeyList = {
+      expr = toText (rawElementCommand [
+        [
+          [
+            "fin"
+            "010"
+          ]
+          { drop = null; }
+        ]
+      ]);
+      expectedError.msg = refusals.unidentified "element";
+    };
     testElementCommandRefusesMapValue = {
       expr = toText (rawElementCommand [
         [

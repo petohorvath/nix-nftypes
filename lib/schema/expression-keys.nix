@@ -10,7 +10,8 @@
     fails any other with one ("Direction not supported by CT key"), and
     `nft -c -j` (1.1.7) fails a required one without ("Invalid argument");
   - `bitmask`: `true` for a key whose nft datatype has `bitmask_type` as
-    its basetype, so nft linearizes `op = "in"` as `(left & flags) != 0`;
+    its basetype, so nft linearizes `op = "in"` as `(left & flags) != 0`
+    and takes a bare list of flags for it in JSON (expr_evaluate_list);
   - `quote`: how text writes a string the key is compared with or keyed
     by. Without it, the string renders bare. It is one of:
     - `"ifname"`: quoted, as an interface name;
@@ -290,22 +291,57 @@ let
     uid = "symbol";
   };
 
+  # The datatypes whose basetype is `bitmask_type`, as a set or map names
+  # them: those of `payloadBitmaskFields` and the ct keys with `bitmask`.
+  bitmaskDatatypes = [
+    "ct_event"
+    "ct_label"
+    "ct_state"
+    "ct_status"
+    "tcp_flag"
+  ];
+
   # The keys of `tag` whose entry satisfies `predicate`, in nft's order.
   keysWhere = predicate: tag: map (entry: entry.key) (builtins.filter predicate entriesByTag.${tag});
 
-  # Each key's `quote`, or null, an alias's being its target's.
-  quotesByTag = lib.mapAttrs (
-    _: entries:
-    let
-      entryByKey = lib.listToAttrs (map (entry: lib.nameValuePair entry.key entry) entries);
-    in
-    lib.mapAttrs (key: entry: entryByKey.${entry.aliasOf or key}.quote or null) entryByKey
-  ) entriesByTag;
+  # The attribute `name` of each key's entry, or `default`, by tag and key,
+  # an alias's being its target's.
+  entryValuesByTag =
+    name: default:
+    lib.mapAttrs (
+      _: entries:
+      let
+        entryByKey = lib.listToAttrs (map (entry: lib.nameValuePair entry.key entry) entries);
+      in
+      lib.mapAttrs (key: entry: entryByKey.${entry.aliasOf or key}.${name} or default) entryByKey
+    ) entriesByTag;
 
-  # The ct keys whose datatype has `bitmask_type` as its basetype
-  # (src/ct.c: `ct_state_type`, `ct_status_type`, `ct_label_type`,
-  # `ct_event_type`).
-  ctBitmaskKeys = keysWhere (entry: entry.bitmask or false) "ct";
+  # What `byTag` records for the key of `expression`, or `byProtocol` for
+  # its payload field, or `default`. Takes any value, as a Raw attrset
+  # reaches the renderer unvalidated.
+  lookupExpression =
+    {
+      byTag,
+      byProtocol,
+      default,
+    }:
+    expression:
+    let
+      tags = if builtins.isAttrs expression then builtins.attrNames expression else [ ];
+      tag = builtins.head tags;
+      body = expression.${tag};
+      key = body.${if tag == "fib" then "result" else "key"} or null;
+      protocol = body.protocol or null;
+      field = body.field or null;
+    in
+    if builtins.length tags != 1 then
+      default
+    else if tag == "payload" && builtins.isString protocol && builtins.isString field then
+      byProtocol.${protocol}.${field} or default
+    else if builtins.isString key then
+      byTag.${tag}.${key} or default
+    else
+      default;
 in
 {
   # Every key by expression tag: the values of the schema's enums.
@@ -324,60 +360,38 @@ in
   ctDirKeys = keysWhere (entry: entry ? direction) "ct";
   ctKeysNeedingDir = keysWhere (entry: (entry.direction or null) == "required") "ct";
 
+  # Whether `datatype` has `bitmask_type` as its basetype.
+  isBitmaskDatatype = datatype: builtins.isString datatype && builtins.elem datatype bitmaskDatatypes;
+
   /*
     Whether `expression` is a bare key whose nft datatype has
     `bitmask_type` as its basetype: `payloadBitmaskFields` (`tcp flags`,
-    named or inner-tunnel) and `ctBitmaskKeys` (`ct` `state`, `status`,
-    `label`, and `event`). `netlink_gen_relational`
+    named or inner-tunnel) and the ct keys with `bitmask` (`state`,
+    `status`, `label`, and `event`). `netlink_gen_relational`
     (src/netlink_linearize.c) emits a flag test `(left & flags) != 0` for
     `op = "in"` only for these keys and never for a binary operation on
     one.
   */
   isBitmaskKey =
-    expression:
     let
-      tags = if builtins.isAttrs expression then builtins.attrNames expression else [ ];
-      tag = builtins.head tags;
-      body = expression.${tag};
-      protocol = body.protocol or null;
-      field = body.field or null;
+      hasBitmask = lookupExpression {
+        byTag = entryValuesByTag "bitmask" false;
+        byProtocol = payloadBitmaskFields;
+        default = false;
+      };
     in
-    builtins.length tags == 1
-    && builtins.isAttrs body
-    && (
-      (
-        tag == "payload"
-        && builtins.isString protocol
-        && builtins.isString field
-        && (payloadBitmaskFields.${protocol}.${field} or false)
-      )
-      || (tag == "ct" && builtins.elem (body.key or null) ctBitmaskKeys && (body.dir or null) == null)
-    );
+    expression: hasBitmask expression && (expression.ct.dir or null) == null;
 
   # The `quote` of a datatype's strings, or null. Takes any value, as
-  # `quoteOf` does.
+  # `lookupExpression` does.
   quoteOfDatatype =
     datatype: if builtins.isString datatype then datatypeQuotes.${datatype} or null else null;
 
   # The `quote` of a string that `expression` is compared with or keyed by,
-  # or null when it renders bare or the expression has no key here. Takes
-  # any value, as a Raw attrset reaches the renderer unvalidated.
-  quoteOf =
-    expression:
-    let
-      tags = if builtins.isAttrs expression then builtins.attrNames expression else [ ];
-      tag = builtins.head tags;
-      body = expression.${tag};
-      key = body.${if tag == "fib" then "result" else "key"} or null;
-      protocol = body.protocol or null;
-      field = body.field or null;
-    in
-    if builtins.length tags != 1 then
-      null
-    else if tag == "payload" && builtins.isString protocol && builtins.isString field then
-      payloadQuotes.${protocol}.${field} or null
-    else if builtins.isString key then
-      quotesByTag.${tag}.${key} or null
-    else
-      null;
+  # or null when it renders bare or the expression has no key here.
+  quoteOf = lookupExpression {
+    byTag = entryValuesByTag "quote" null;
+    byProtocol = payloadQuotes;
+    default = null;
+  };
 }
