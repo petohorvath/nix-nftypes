@@ -249,15 +249,16 @@ it has only `contents: read`. It:
    the pinned patched source;
 4. compares their NAR content hashes;
 5. when they differ, lists the changed files with `diff -rq`;
-6. passes the revisions, versions, hashes, and up to 300 changed files to the
-   second job as one JSON output.
+6. passes the checker version, the revisions, versions, and hashes, the number
+   of changed files, and the first 300 of them to the second job as one JSON
+   output.
 
 `drift-issue` has only `issues: write` and runs no action and no fetched program.
 It treats the first job's output as untrusted text and fails without touching the
 issue when a value doesn't have its expected form. When the hashes match, it
 closes the pin's open drift issues; when they differ, it writes the report into
-the pin's drift issue. When a pin's comparison failed, it leaves that pin's issue
-unchanged and still updates the other pin's.
+the pin's drift issue. When a pin's comparison reports nothing, it fails, leaves
+that pin's issue unchanged, and still updates the other pin's.
 
 Each pin has at most one open drift issue, titled
 `nixpkgs nftables drift (<pin>)` and labelled `nixpkgs-nftables-drift`.

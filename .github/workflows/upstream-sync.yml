@@ -148,8 +148,8 @@ jobs:
           set -euo pipefail
 
           if [ -z "$REPORT" ]; then
-            echo "::warning::The $PIN comparison reported nothing; its drift issue is unchanged."
-            exit 0
+            echo "::error::The $PIN comparison reported nothing; its drift issue is unchanged."
+            exit 1
           fi
 
           # The first job runs fetched programs, so its report is untrusted
@@ -166,7 +166,7 @@ jobs:
                 and (.checker_version | matches("v?[0-9][0-9A-Za-z.+_-]{0,63}"))
                 and (.locked_version | matches("[0-9][0-9A-Za-z.+_-]{0,63}"))
                 and (.pin_version | matches("[0-9][0-9A-Za-z.+_-]{0,63}"))
-                and (.changed_count | type == "number" and . >= 0 and . == floor)
+                and (.changed_count | type == "number" and (tostring | matches("[0-9]{1,7}")))
                 and (.changed_files | type == "array" and length <= 300
                   and all(.[]; matches("[A-Za-z][^[:cntrl:]]*")))
                 and (.changed_count >= (.changed_files | length)))

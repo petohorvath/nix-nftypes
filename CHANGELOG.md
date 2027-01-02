@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The text renderers refuse an unsafe name in a bare `"@name"` expression with the Refusal that `setStmt`, `mapStmt`, and `flow` references raise, instead of the one for scalar strings. They refuse an unsafe string in an `add element` command, whose set type they can't see, with the Refusal for a string that text would misread.
 - Text quotes every string compared with or keyed by `meta iif`, `oif`, `sdif`, `skuid`, `priority`, `time`, `hour`, `ibrhwaddr`, `iifkind`, `oifkind`, `ct expiration`, `ct helper`, or a FIB `oif` result, as in `meta skuid "root"`, and both ends of a range on any quoted key. It wrote them bare, and nft loads a value such as `root` the same either way. A FIB `oif` compared with `"exists"` or `"missing"` now fails to load through text, as it does through JSON; the `check` result takes `true` and `false`.
 - Text quotes the strings of `ether saddr`, `ether daddr`, `arp saddr ether`, and `arp daddr ether`, as in `ether saddr "aa:bb:cc:dd:ee:ff"`, and the elements of a set or map declared as `uid`, `iface_index`, `ether_addr`, or `time`. It also quotes a string that a statement sets such an address or `meta priority` to, as in `meta priority set "1:10"`. It wrote them bare, and nft loads an ordinary value the same either way.
+- The daily source watch runs the policy checker in a job with a read-only token. A second job, which runs no fetched program, updates the drift issues. Both ran in one job with `issues: write`, so a changed checker could have edited any issue of this repository. The published library is not affected.
 
 ### Fixed
 
@@ -46,9 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
-- The daily source watch runs the policy checker in a job with a read-only token. A second job, which runs no fetched program, updates the drift issues. Both ran in one job with `issues: write`, so a changed checker could have edited any issue of this repository. The published library is not affected.
-
-The entries below affect 0.1.0 and 0.2.0, for a ruleset that takes a value from untrusted input and is loaded as text. The schema accepts such a value, except an enum value and a datatype that is no string, which reach text only in a raw attrset; `toJson` is not affected.
+These entries affect 0.1.0 and 0.2.0, for a ruleset that takes a value from untrusted input and is loaded as text. The schema accepts such a value, except an enum value and a datatype that is no string, which reach text only in a raw attrset; `toJson` is not affected.
 
 - The text renderers write a string bare only when nft's lexer reads all of it as one token. They refused only whitespace and some punctuation, and the lexer needs no whitespace between tokens, so one string could load as a value, a further match, and a verdict. The rule covers a string expression, a protocol, field, option, or key name, an enum value, and a datatype. Strings that text loaded and nft's JSON parser rejects are refused too: build `syn|ack` with `expr.bitOr`, and give a NAT target such as `10.0.0.1:80` as `addr` and `port`. A raw set or map `type` list that holds a value other than a string is refused as well; it was joined unchecked.
 - The text renderers refuse a set, map, or flowtable reference unless nft's lexer reads its name as one name: a letter, `_`, or `.`, then letters, digits, `/`, `-`, `_`, and `.`. Other names could load as a shorter reference and further clauses. This includes names that `expr.setRef`, `expr.map`, `vmap`, and `flow` take.
