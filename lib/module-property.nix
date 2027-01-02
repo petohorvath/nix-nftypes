@@ -21,7 +21,8 @@ let
 
   firstFound = lib.findFirst (found: found != null) null;
 
-  # The `_type` of each nixpkgs or Nix value that can refer to itself.
+  # The `_type` of each nixpkgs or Nix value that can refer to itself. An
+  # evaluated option or configuration also throws where it has no value.
   selfReferentialKinds = [
     "configuration"
     "flake"

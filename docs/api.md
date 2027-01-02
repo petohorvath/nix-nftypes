@@ -743,9 +743,9 @@ as `imports` are unknown fields, and `_module` throws.
 Only an option definition resolves a module property, such as `lib.mkIf`,
 `lib.mkMerge`, `lib.mkDefault`, or `lib.mkBefore`, so none is a value here. A
 builder, a Table tree, `dsl.ruleset`, `validate`, and the renderers throw on
-one anywhere in their argument, naming where it sits, also inside a value that
-carries a library's own `_type` marker; build the value with `lib.optional`,
-`lib.optionalAttrs`, or `//`:
+one anywhere in their argument, also inside a value that carries a library's
+own `_type` marker, and name where it sits. Build the value with
+`lib.optional`, `lib.optionalAttrs`, or `//`:
 
 ```text
 nix-nftypes: dsl.log: prefix: got lib.mkIf, which only the module system resolves; build the value with lib.optional, lib.optionalAttrs, or `//`

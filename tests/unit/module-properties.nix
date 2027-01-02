@@ -86,10 +86,9 @@ in
     };
   };
 
-  # A library's own `_type` marker is not a module property. Cleaning
-  # strips the marker, so the value under it renders, and the search enters
-  # it: a property there would reach nft, which ignores a `policy` it can't
-  # read and loads the chain without one.
+  # Cleaning strips a library's own `_type` marker and renders the value
+  # under it, so a module property there would reach nft, which ignores a
+  # `policy` it can't read and loads the chain without one.
   testMarkedValuePasses = {
     expr = toJson {
       nftables = [
@@ -138,8 +137,9 @@ in
     };
   };
 
-  # These kinds refer to themselves, so a search that entered one wouldn't
-  # end. `dsl.ruleset` passes a raw command's values through.
+  # These kinds can refer to themselves, so a search that entered one might
+  # not end, or might force an option without a value. `dsl.ruleset` passes
+  # a raw command's values through.
   testSelfReferentialKindsPass = {
     expr =
       let
@@ -153,18 +153,21 @@ in
                 };
               }
             ]).nftables == 1;
+        configuration = lib.evalModules {
+          modules = [ { options.unset = lib.mkOption { type = lib.types.str; }; } ];
+        };
         cyclic = marker: lib.fix (self: marker // { inherit self; });
       in
       {
-        configuration = passes (lib.evalModules { modules = [ ]; });
+        configuration = passes configuration;
         derivation = passes (cyclic {
           type = "derivation";
         });
         flake = passes (cyclic {
           _type = "flake";
         });
-        option = passes (lib.mkOption { type = types.ruleset; });
-        optionType = passes types.ruleset;
+        option = passes configuration.options.unset;
+        optionType = passes lib.types.str;
         pkgs = passes (cyclic {
           _type = "pkgs";
         });
