@@ -2688,6 +2688,7 @@ rec {
               (dsl.eq (dsl.expr.exthdr { name = "rt"; }) true)
               (dsl.eq (dsl.expr.exthdr { name = "dst"; }) true)
               (dsl.eq (dsl.expr.exthdr { name = "mh"; }) true)
+              # nft lists rt0's addresses as srh's `sid`.
               (dsl.eq (dsl.expr.exthdr {
                 name = "rt0";
                 field = "addr[1]";
