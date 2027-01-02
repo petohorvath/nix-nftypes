@@ -18,6 +18,10 @@
                      plain decimal string. Every field that holds a number
                      calls it, but a chain or flowtable priority
                      (`priority`).
+    addressIndex, synproxyMss, synproxyWscale
+                   — render the index in `sid[1]`, or a synproxy's `mss`
+                     or `wscale`: an integer that nft's text loads as
+                     written.
     wordOf         — render a bare token that must be one of the given
                      words.
     range          — write two rendered ends as a range.
@@ -66,7 +70,7 @@
                    — refuse a string of unknown type that nft's lexer
                      would read as something else.
     priority       — render a chain priority value. Schema types prio as
-                     `nullOr int`; this helper enforces the same on the
+                     an integer; this helper enforces the same on the
                      render side. Symbolic priorities go through
                      `nftlib.compatibility.priorityValue` upstream, and
                      offsets through Nix arithmetic.
@@ -85,6 +89,7 @@
 }:
 
 let
+  integerRanges = import ../integer-ranges.nix;
   keywords = import ./keywords.nix;
 
   /*
@@ -272,6 +277,64 @@ let
         }
         "refusing to render a value that is no plain integer in a field that holds a number. Write an integer, or a string of decimal digits without a leading zero, in the field's own unit. nft's text reads `024` as octal and `0x10` as hexadecimal, and a time such as `10m` would merge with the unit written after it and load as `10ms`.";
 
+  # Whether an integer that `safeInteger` rendered is above `highest`. One
+  # given as a string can be too long for a Nix integer.
+  isAbove =
+    highest: rendered:
+    !(lib.hasPrefix "-" rendered)
+    && (
+      builtins.stringLength rendered > builtins.stringLength (toString highest)
+      || lib.toIntBase10 rendered > highest
+    );
+
+  # An integer that nft loads as another one above `highest`, in text.
+  integerUpTo =
+    highest: field: value:
+    let
+      rendered = safeInteger field value;
+    in
+    if isAbove highest rendered then
+      refuse
+        {
+          inherit field value;
+        }
+        "refusing to render an integer that nft would truncate. This field holds at most ${toString highest}; nft keeps only the low bits of a wider value, so it would load as another one."
+    else
+      rendered;
+
+  # Other fields leave their range to the schema (ADR 0003). A synproxy's
+  # `mss` is checked beside its `wscale`, whose range in text is narrower
+  # than the schema's.
+  synproxyMss = integerUpTo (lib.last integerRanges.fields.synproxyMss);
+
+  synproxyWscale =
+    field: value:
+    let
+      highest = integerRanges.highestTextWscale;
+      highestInJson = lib.last integerRanges.fields.synproxyWscale;
+      rendered = integerUpTo highestInJson field value;
+    in
+    if isAbove highest rendered then
+      refuseNoTextSpelling field "nft's text takes a `wscale` of 0 to ${toString highest} since nftables 1.1.7; its JSON parser takes 0 to ${toString highestInJson}, so load it with `toJson`."
+    else
+      rendered;
+
+  # The index in `sid[1]` or `addr[1]`. The schema takes any field name.
+  addressIndex =
+    field: value:
+    let
+      rendered = safeInteger field value;
+      highest = integerRanges.highestAddressIndex;
+    in
+    if isAbove highest rendered then
+      refuse
+        {
+          inherit field value;
+        }
+        "refusing to render an address index that nft doesn't name. A routing header's indexes are 1 to ${toString highest}; nft's text keeps 8 bits of a larger one, so 257 would load as 1, and its JSON parser rejects it."
+    else
+      rendered;
+
   refuseUnknownWord =
     field: s:
     refuse
@@ -439,7 +502,7 @@ let
       }
       "refusing to render a value that nft's text has no spelling for with the meaning nft's JSON parser gives it, so the text form would fail to load or load a different ruleset. ${detail}";
 
-  # Chain priority. The schema types `prio` as `types.nullOr types.int`
+  # Chain priority. The schema types `prio` as an integer
   # (chainBody / flowtableBody), so the renderer mirrors that contract
   # and refuses anything else. The earlier "or string" branch was dead
   # — schema rejects strings — and offered a way for raw-attrset
@@ -459,10 +522,11 @@ let
           inherit field;
           value = v;
         }
-        "refusing to render a non-integer chain/flowtable priority. The schema types `prio` as `nullOr int`; resolve a symbolic priority such as \"filter\" with `nftlib.compatibility.priorityValue` and add any offset with Nix arithmetic. A bare string here would land in the `priority <X>` clause unchecked and let a parser-meta byte split the clause into separate statements.";
+        "refusing to render a non-integer chain/flowtable priority. The schema types `prio` as an integer; resolve a symbolic priority such as \"filter\" with `nftlib.compatibility.priorityValue` and add any offset with Nix arithmetic. A bare string here would land in the `priority <X>` clause unchecked and let a parser-meta byte split the clause into separate statements.";
 in
 {
   inherit
+    addressIndex
     assertSafeString
     flags
     endsInName
@@ -489,6 +553,8 @@ in
     safeInteger
     safeName
     safeToken
+    synproxyMss
+    synproxyWscale
     wordOf
     ;
 }

@@ -567,7 +567,7 @@ let
   renderCtTimeoutBody =
     _ctx: body:
     let
-      # `policy` is `attrsOf ints.unsigned` in the schema, so keys are
+      # `policy` is an `attrsOf` integers in the schema, so keys are
       # arbitrary strings. They render bare, so each must be a single token
       # (`safeToken`), as the connection states (`established`, …) are.
       policyLine =
@@ -635,8 +635,8 @@ let
     body:
     lib.concatStringsSep "; " (
       [
-        "mss ${safeInteger "synproxy object mss" body.mss}"
-        "wscale ${safeInteger "synproxy object wscale" body.wscale}"
+        "mss ${primitives.synproxyMss "synproxy object mss" body.mss}"
+        "wscale ${primitives.synproxyWscale "synproxy object wscale" body.wscale}"
       ]
       ++ lib.optional ((body.flags or null) != null) (
         primitives.flags {

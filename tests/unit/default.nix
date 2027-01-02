@@ -23,6 +23,7 @@ in
   expr-token-safety = import ./expr-token-safety.nix testContext;
   expression-keys = import ./expression-keys.nix testContext;
   ifname-safety = import ./ifname-safety.nix testContext;
+  integer-ranges = import ./integer-ranges.nix testContext;
   keyword-values = import ./keyword-values.nix testContext;
   log-prefix-safety = import ./log-prefix-safety.nix testContext;
   merged-definitions = import ./merged-definitions.nix testContext;

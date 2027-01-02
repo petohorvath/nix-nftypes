@@ -157,6 +157,11 @@ Primitive types include `family`, `hook`, `flowtableHook`, `chainType`,
 `namedReference` (`"@name"`), `nullLiteral` (the JSON `null` of a body such as
 `{ counter = null; }`), and the enum-backed types listed in `nftlib.enums`.
 
+An integer field takes only the values that nft loads as written, such as 0 to
+4294967295 for a set's `size`; nft keeps the low bits of a wider one. The
+[schema coverage](spec-coverage.md#integers-wider-than-nfts-fields) lists the
+ranges.
+
 Type names spell their words out, even where the field they type keeps nft's
 abbreviation:
 
@@ -747,7 +752,7 @@ A field's error inside a Table tree is the module system's, and its option
 path starts with the tree, which the module system quotes:
 
 ```text
-A definition for option `"dsl.table inet.fw".chains.input.prio' is not of type `null or signed integer'.
+A definition for option `"dsl.table inet.fw".chains.input.prio' is not of type `null or integer between -2147483648 and 2147483647 (both inclusive)'.
 ```
 
 ### Naming and argument conventions

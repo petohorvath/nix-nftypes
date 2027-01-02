@@ -40,51 +40,143 @@ let
       { }
   ) nftlib.types;
 
-  # The ends of every `types.ints.between` field, from nft and the kernel.
-  expectedRanges = {
-    # IPsec SA index: nft refuses spnum above 255.
-    "expressionBodies.ipsecBody.spnum" = [
-      0
-      255
-    ];
-    # An IPv6 prefix is at most 128 bits.
-    "expressionBodies.prefixBody.len" = [
-      0
-      128
-    ];
-    # TCP option kind: one byte.
-    "expressionBodies.tcpOptionRawBody.base" = [
-      0
-      255
-    ];
-    # Ports are 16 bits.
-    "objectBodies.ctExpectationBody.dport" = [
-      0
-      65535
-    ];
-    # Read-back lists a ct expectation with its handle, a body of its own.
-    "readBackObject.ct expectation.dport" = [
-      0
-      65535
-    ];
-    "objectBodies.tunnelBody.dport" = [
-      0
-      65535
-    ];
-    "objectBodies.tunnelBody.sport" = [
-      0
-      65535
-    ];
-    # IP header TOS and TTL: one byte each.
-    "objectBodies.tunnelBody.tos" = [
-      0
-      255
-    ];
-    "objectBodies.tunnelBody.ttl" = [
-      0
-      255
-    ];
-  };
+  # The ends of every `types.ints.between` field, from nft and the kernel,
+  # written out here and not read from lib/integer-ranges.nix. Read-back
+  # lists an object with its handle, a body of its own.
+  expectedRanges =
+    let
+      over = range: paths: lib.genAttrs paths (_: range);
+      seconds64 = over [
+        0
+        18446744073709551
+      ];
+      uint8 = over [
+        0
+        255
+      ];
+      uint16 = over [
+        0
+        65535
+      ];
+      uint32 = over [
+        0
+        4294967295
+      ];
+    in
+    uint8 [
+      # nft refuses a DCCP option type and an IPsec spnum above 255.
+      "expressionBodies.dccpOptionBody.type"
+      "expressionBodies.ipsecBody.spnum"
+      "expressionBodies.tcpOptionRawBody.base"
+      "objectBodies.ctExpectationBody.size"
+      "objectBodies.synproxyBody.wscale"
+      "objectBodies.tunnelBody.tos"
+      "objectBodies.tunnelBody.ttl"
+      "objectBodies.tunnelGeneveOptionBody.opt-type"
+      "readBackObject.ct expectation.size"
+      "readBackObject.synproxy.wscale"
+      "statementBodies.synproxyBody|3.wscale"
+    ]
+    // uint16 [
+      "expressionBodies.tcpOptionRawBody.offset"
+      "objectBodies.ctExpectationBody.dport"
+      "objectBodies.synproxyBody.mss"
+      "objectBodies.tunnelBody.dport"
+      "objectBodies.tunnelBody.sport"
+      "objectBodies.tunnelGeneveOptionBody.class"
+      "readBackObject.ct expectation.dport"
+      "readBackObject.synproxy.mss"
+      "statementBodies.logBody|1.group"
+      "statementBodies.logBody|1.queue-threshold"
+      "statementBodies.synproxyBody|3.mss"
+    ]
+    // uint32 [
+      "expressionBodies.jhashBody.offset"
+      "expressionBodies.jhashBody.seed"
+      "expressionBodies.numgenBody.offset"
+      "expressionBodies.payloadRawBody.len"
+      "expressionBodies.payloadRawBody.offset"
+      "expressionBodies.symhashBody.offset"
+      "expressionBodies.tcpOptionRawBody.len"
+      "objectBodies.ctCountBody.val"
+      "objectBodies.ctExpectationBody.timeout"
+      "objectBodies.limitBody.burst"
+      "objectBodies.mapBody.size"
+      "objectBodies.setBody.size"
+      "objectBodies.tunnelBody.id"
+      "objectBodies.tunnelErspanV1Body.index"
+      "objectBodies.tunnelVxlanBody.gbp"
+      "readBackObject.ct count.val"
+      "readBackObject.ct expectation.timeout"
+      "readBackObject.limit.burst"
+      "readBackObject.map.size"
+      "readBackObject.set.size"
+      "statementBodies.ctCountBody|2.val"
+      "statementBodies.limitBody|2.burst"
+      "statementBodies.logBody|1.snaplen"
+      "statementBodies.meterBody.size"
+    ]
+    # A modulus is at least 1.
+    //
+      over
+        [ 1 4294967295 ]
+        [
+          "expressionBodies.jhashBody.mod"
+          "expressionBodies.numgenBody.mod"
+          "expressionBodies.symhashBody.mod"
+        ]
+    # A chain's priority is a signed 32-bit integer.
+    //
+      over
+        [
+          (-2147483648)
+          2147483647
+        ]
+        [
+          "objectBodies.chainBody.prio"
+          "objectBodies.flowtableBody.prio"
+          "readBackObject.chain.prio"
+          "readBackObject.flowtable.prio"
+        ]
+    # Seconds that nft converts to 64 bits of milliseconds.
+    // seconds64 [
+      "expressionBodies.elemBody.expires"
+      "expressionBodies.elemReadBackBody.expires"
+      "expressionBodies.elemReadBackBody.timeout"
+      "objectBodies.mapBody.timeout"
+      "objectBodies.setBody.timeout"
+      "readBackObject.map.timeout"
+      "readBackObject.set.timeout"
+    ]
+    # An input element's, without the 0 that nft takes as unset.
+    // over [ 1 18446744073709551 ] [ "expressionBodies.elemBody.timeout" ]
+    # Seconds that nft converts to 32 bits of milliseconds.
+    //
+      over
+        [ 0 4294967 ]
+        [
+          "objectBodies.mapBody.gc-interval"
+          "objectBodies.setBody.gc-interval"
+          "readBackObject.map.gc-interval"
+          "readBackObject.set.gc-interval"
+        ]
+    // {
+      # An IPv6 prefix is at most 128 bits.
+      "expressionBodies.prefixBody.len" = [
+        0
+        128
+      ];
+      # From rt0's first field, `reserved`, to its third, `addr[2]`.
+      "expressionBodies.exthdrBody.offset" = [
+        0
+        2
+      ];
+      # The kernel keeps 6 bits.
+      "objectBodies.tunnelErspanV2Body.hwid" = [
+        0
+        63
+      ];
+    };
 
   # Optional fields the body's own check needs: nft fails a FIB lookup
   # without `saddr` or `daddr` among its flags, and an IPsec key without
@@ -105,7 +197,12 @@ let
     "statementBodies.logBody|1.queue-threshold".group = 1;
     "statementBodies.logBody|1.snaplen".group = 1;
     "statementBodies.rejectBody|1.expr".type = "icmpx";
-  };
+  }
+  # A chain takes a `prio` only with a `type` and a `hook`.
+  // lib.genAttrs [ "objectBodies.chainBody.prio" "readBackObject.chain.prio" ] (_: {
+    type = "filter";
+    hook = "input";
+  });
 
   # For a field whose members the body's check accepts only beside
   # another value, the body each member is tested in.
@@ -193,18 +290,40 @@ generatedTests
       wrongType = 748;
       accepted = 266;
       omitted = 240;
-      lowest = 115;
-      belowLowest = 115;
-      highest = 9;
-      aboveHighest = 9;
+      lowest = 119;
+      belowLowest = 119;
+      highest = 68;
+      aboveHighest = 68;
       member = 600;
       enum = 196;
     };
   };
 
   testExpectedRangesAreTheRangeFields = {
-    expr = map (field: field.path) (builtins.filter optionTree.isRange fields);
-    expected = builtins.attrNames expectedRanges;
+    expr = lib.naturalSort (map (field: field.path) (builtins.filter optionTree.isRange fields));
+    expected = lib.naturalSort (builtins.attrNames expectedRanges);
+  };
+
+  /*
+    Every other integer field declares a range. nft keeps these in 64
+    bits, but for `count`, which its JSON parser doesn't read, and
+    `json_schema_version`, which it only compares. A `rate`, a quota's
+    `val`, and a `used` are also checked with their unit
+    (integer-ranges.nix).
+  */
+  testOnlyWideIntegersHaveNoRange = {
+    expr = lib.unique (map (field: field.field) (builtins.filter optionTree.isUnbounded fields));
+    expected = [
+      "index"
+      "bytes"
+      "packets"
+      "handle"
+      "rate"
+      "json_schema_version"
+      "used"
+      "count"
+      "val"
+    ];
   };
 
   testBesideFieldsExist = {

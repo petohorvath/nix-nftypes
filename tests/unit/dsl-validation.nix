@@ -2480,7 +2480,7 @@ in
     expected = "add table inet fw\nadd chain inet fw input\nadd rule inet fw input drop\n";
   };
 
-  # The user's bug. Schema `chainBody.prio` is `nullOr int`; passing a
+  # The user's bug. Schema `chainBody.prio` is an integer; passing a
   # symbolic priority like "filter" used to render to `"prio":"filter"`
   # and the kernel silently dropped the base-chain attrs. The DSL now
   # resolves the symbol, so the JSON holds the int.

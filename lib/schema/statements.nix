@@ -21,7 +21,13 @@ let
     withInvariant
     ;
   inherit (import ./expression-keys.nix { inherit lib; }) isBitmaskKey;
-  inherit (primitives) listOrSingleton;
+  inherit (primitives)
+    amountFits
+    integerTypes
+    limitFits
+    limitFitsDescription
+    listOrSingleton
+    ;
   inherit (primitives.types)
     byteUnit
     flowOperator
@@ -367,7 +373,12 @@ let
     };
   };
 
-  quotaInline = submodule {
+  quotaInline = internal.discriminatedSubmodule {
+    invariant =
+      body:
+      amountFits "uint64" (body.val_unit or null) (body.val or null)
+      && amountFits "uint64" (body.used_unit or null) (body.used or null);
+    description = "inline quota whose val and used each fit a 64-bit byte count";
     options = {
       val = mkOption {
         type = types.ints.unsigned;
@@ -397,7 +408,9 @@ let
   };
 
   # Inline limit: `rate` and `per` are required together (parser_json.c:2084).
-  limitInline = submodule {
+  limitInline = internal.discriminatedSubmodule {
+    invariant = limitFits;
+    description = "inline limit ${limitFitsDescription}";
     options = {
       rate = mkOption {
         type = types.ints.positive;
@@ -413,7 +426,7 @@ let
         description = "unit of rate; defaults to packets";
       };
       burst = mkOption {
-        type = types.nullOr types.ints.unsigned;
+        type = types.nullOr integerTypes.limitBurst;
         default = null;
         description = "burst value; defaults to 0";
       };
@@ -445,7 +458,7 @@ let
   ctCountInline = submodule {
     options = {
       val = mkOption {
-        type = types.ints.unsigned;
+        type = integerTypes.ctCount;
         description = "connection count threshold";
       };
       inv = mkOption {
@@ -473,12 +486,12 @@ let
     description = "synproxy body with mss, wscale, or flags";
     options = {
       mss = mkOption {
-        type = types.nullOr types.ints.unsigned;
+        type = types.nullOr integerTypes.synproxyMss;
         default = null;
         description = "maximum segment size";
       };
       wscale = mkOption {
-        type = types.nullOr types.ints.unsigned;
+        type = types.nullOr integerTypes.synproxyWscale;
         default = null;
         description = "window scale";
       };
@@ -766,17 +779,17 @@ let
             description = "log prefix";
           };
           group = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.logGroup;
             default = null;
             description = "log group";
           };
           snaplen = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.logSnaplen;
             default = null;
             description = "bytes of each packet to log; needs a group";
           };
           "queue-threshold" = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.logQueueThreshold;
             default = null;
             description = "packets to queue before sending; needs a group";
           };
@@ -809,7 +822,7 @@ let
           description = "stateful statement each key runs";
         };
         size = mkOption {
-          type = types.nullOr types.ints.unsigned;
+          type = types.nullOr integerTypes.meterSize;
           default = null;
           description = "maximum number of keys tracked";
         };

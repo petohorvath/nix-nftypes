@@ -17,8 +17,36 @@ let
     merge = lib.mergeEqualOption;
   };
 
-  portNumber = types.ints.between 0 65535;
-  prefixLength = types.ints.between 0 128;
+  integerRanges = import ../integer-ranges.nix;
+
+  # One `types.ints.between` per field of ../integer-ranges.nix.
+  integerTypes = lib.mapAttrs (
+    _: range: types.ints.between (builtins.head range) (lib.last range)
+  ) integerRanges.fields;
+  portNumber = integerTypes.port;
+  inherit (integerTypes) prefixLength;
+
+  # Whether `amount` in `unit` (bytes if null) fits `bits` (`uint32` or
+  # `uint64`) once nft has multiplied it out. An unset amount fits.
+  amountFits =
+    bits: unit: amount:
+    amount == null
+    || amount <= integerRanges.highestAmounts.${bits}.${if unit == null then "bytes" else unit};
+
+  # Whether an inline limit's or a limit object's byte rate and burst fit.
+  # nft multiplies neither on a packet rate, whose burst unit it ignores.
+  limitFits =
+    body:
+    let
+      rateUnit = body.rate_unit or null;
+    in
+    rateUnit == null
+    || rateUnit == "packets"
+    || (
+      amountFits "uint64" rateUnit (body.rate or null)
+      && amountFits "uint32" (body.burst_unit or null) (body.burst or null)
+    );
+  limitFitsDescription = "whose rate fits a 64-bit and whose burst a 32-bit byte count";
 
   # A comment: a free-form string safe for rendering into nft's
   # quoted-string syntax (`comment "…"`; a log prefix has its own
@@ -345,7 +373,15 @@ let
   listOrSingleton = elemType: types.either elemType (types.listOf elemType);
 in
 {
-  inherit enumValues listOrSingleton;
+  inherit (integerRanges) highestIntervalSize;
+  inherit
+    amountFits
+    enumValues
+    integerTypes
+    limitFits
+    limitFitsDescription
+    listOrSingleton
+    ;
 
   # One `types.enum` per `enumValues` entry, plus the non-enum primitives.
   types = lib.mapAttrs (_: types.enum) enumValues // {

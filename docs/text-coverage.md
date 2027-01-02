@@ -268,6 +268,18 @@ their JSON meaning, and names the field:
   `addr[1]` or `addr[2]`, the only `rt0` fields nft's text spells.
 - `last used`: a time below -1, which JSON loads as a huge one.
 - `log flags`: a value that is no log flag.
+- `synproxy wscale` and `synproxy object wscale`: a value above 14, which
+  nftables 1.1.7's text rejects ("wscale must be in range 0-14"). nft's JSON
+  loads up to 255 as written, and so did 1.1.6's text. The
+  `synproxy-wscale-above-14-fails-in-text` case of
+  `integration-nft-misbehaviour` asserts both.
+
+The renderer also refuses a synproxy `mss` above 65535, a `wscale` above 255,
+and an index above 2 in a routing header's `sid[1]` or `addr[1]`, naming the
+field. nft's text keeps the low bits of a wider one: an `mss` of 70000 loads as
+4464, and `sid[257]` as `sid[1]`. The schema rejects such an `mss` and `wscale`,
+so only a raw attrset holds one. The `wide-address-index-wraps-in-text` case of
+`integration-nft-misbehaviour` covers the index.
 
 ### Object spellings
 

@@ -571,10 +571,10 @@ let
     else if builtins.isAttrs body && !(body ? map) then
       lib.concatStringsSep " " (
         [ "synproxy" ]
-        ++ lib.optional ((body.mss or null) != null) "mss ${safeInteger "synproxy mss" body.mss}"
+        ++ lib.optional ((body.mss or null) != null) "mss ${primitives.synproxyMss "synproxy mss" body.mss}"
         ++ lib.optional (
           (body.wscale or null) != null
-        ) "wscale ${safeInteger "synproxy wscale" body.wscale}"
+        ) "wscale ${primitives.synproxyWscale "synproxy wscale" body.wscale}"
         ++ lib.optional ((body.flags or null) != null) (
           primitives.flags {
             field = "synproxy flags";
