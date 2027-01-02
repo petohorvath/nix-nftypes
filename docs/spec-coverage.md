@@ -213,6 +213,28 @@ it last. The `reset-runs-only-the-last` and
 `reset-before-another-command-resets-nothing` cases of
 `integration-nft-misbehaviour` assert that nft still drops such a reset.
 
+#### `in` matches that are no flag test
+
+In nftables 1.1.6 and 1.1.7, nft's JSON parser maps `op = "in"` to
+`OP_IMPLICIT`, which emits a flag test `(left & flags) != 0` only when the left
+side is a bare key whose datatype has `bitmask_type` as its basetype (`tcp
+flags`, including inner-tunnel `tcp flags`, `ct state`, `ct status`, `ct
+label`, and `ct event`) and the right side is flags. For any other key (such as
+`meta mark`, or `comp flags` and `vxlan flags`, whose datatype is
+`bitmask_type` itself with `integer_type` as its basetype), a masked left side
+(`left & mask`), or a range or prefix on the right, nft loads an exact
+comparison, range, or prefix match instead; a set on the right loads a set
+lookup (or `==` for a singleton set other than `ct state`).
+`types.statementBodies.matchBody` rejects non-flag `op = "in"` matches, while
+keeping raw `in` with a set or `"@name"` reference and `meta hour` ranges (which
+nft lists with `op = "in"` in Read-back). `dsl.hasAnyFlag` refuses sets too. A
+listed rule also accepts a left side that combines two bitmask keys, such as
+`ct state | (ct state & established)`, which nft lists with `op = "in"` but
+loads as an exact comparison. The `in-match-loads-exact-comparison` case of
+`integration-nft-misbehaviour` asserts that nft still loads an exact
+comparison, set lookup, or range match for a non-bitmask key, `comp flags`, a
+masked left side, a set, a singleton set, and a range.
+
 ### 2. Schema intentionally more permissive
 
 Some parser conditions depend on large lookup tables or relationships between

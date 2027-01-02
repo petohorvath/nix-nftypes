@@ -308,14 +308,30 @@ Top-level match helpers include:
 - `eq`, `ne`, `lt`, `gt`, `le`, `ge`;
 - `inSet`, `notInSet`;
 - `hasAnyFlag`, nft's `in` operator, which matches when any of the given flags
-  is set: `hasAnyFlag tcp.flags [ "syn" "ack" ]` is `tcp flags syn, ack`.
+  is set: `hasAnyFlag tcp.flags [ "syn" "ack" ]` is `tcp flags syn, ack`. It
+  takes a bare bitmask key (`tcp.flags`, named or inner-tunnel, or `ct.state`,
+  `ct.status`, `ct.label`, or `ct.event`) and flags on the right. For any other
+  key or a masked left side it throws, pointing to
+  `ne (expr.bitAnd key flags) 0` (combine several flags with `expr.bitOr`; for
+  `ct.label`, pass the flags directly to `hasAnyFlag`, since nft reads `0` as
+  bit 0). For a set or set reference it throws and points to a list of flags or
+  `inSet`. For a range or prefix it throws and points to `eq`.
 
-Each family has one job. `eq` and `ne` compare with one value, and
-`inSet` and `notInSet` test membership in a list, a set expression, or a named
-set's `"@name"`, though nft writes both as `==` or `!=`. So `eq` with a set
-throws and points to `inSet`, as `ne` does to `notInSet`, and `inSet` with one
-value throws and points to `eq`, as `notInSet` does to `ne`. The schema takes
-either shape, as `nft -j list` writes them.
+Each family has one job. `eq` and `ne` compare with one value, `inSet` and
+`notInSet` test membership in a list, a set expression, or a named set's
+`"@name"`, and `hasAnyFlag` tests flag bits on a bare bitmask key, though nft
+writes both `eq` and `inSet` as `==` and `ne` and `notInSet` as `!=`. So `eq`
+with a set throws and points to `inSet`, as `ne` does to `notInSet`, and
+`inSet` with one value throws and points to `eq`, as `notInSet` does to `ne`.
+
+For a raw `op = "in"` match, the schema accepts a bare bitmask key against
+flags, a set or set reference on the right, and a `meta hour` range (which nft
+lists with `op = "in"` in Read-back). Any other input `op = "in"` match is
+rejected because nft loads an exact comparison, range, or prefix match instead
+of `(left & flags) != 0`. A listed rule may also hold an `op = "in"` match whose
+left side combines two bitmask keys, such as
+`ct state | (ct state & established)`, because nft lists that flag test so. nft
+loads the listing itself as an exact comparison.
 
 Together they cover nft's seven match operators. Each validates its match
 statement when called, as the statement builders do (see

@@ -66,6 +66,7 @@ lib.listToAttrs (
       "destroy-tunnel-aborts"
       "element-statements-ignored-on-json"
       "hour-datatype-fails-in-text"
+      "in-match-loads-exact-comparison"
       "keyword-map-name-fails-in-text"
       "list-ct-expectation-lists-table"
       "list-ct-timeout-aborts"

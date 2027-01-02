@@ -18,6 +18,8 @@
   selectBodiesByTag,
   expandTables,
   isMatchKey,
+  isRangeOrPrefix,
+  isSet,
   resetOrder,
   rulesetEntry,
   statementBodiesByTag,
@@ -42,7 +44,15 @@ let
   };
 
   fields = import ./fields { inherit enums lib; };
-  ops = import ./ops.nix { inherit isMatchKey lib statement; };
+  ops = import ./ops.nix {
+    inherit
+      isMatchKey
+      isRangeOrPrefix
+      isSet
+      lib
+      statement
+      ;
+  };
   verdicts = import ./verdicts.nix { inherit statement; };
   exprs = import ./exprs.nix {
     inherit

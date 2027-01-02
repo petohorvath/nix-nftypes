@@ -233,6 +233,8 @@ let
       (dsl.eq tcp.dport 22)
       (dsl.eq ip.saddr (prefix "10.0.0.0" 8))
       (dsl.eq tcp.dport (range 1024 65535))
+      # Cross-day `meta hour` range: nft Read-back emits `op = "in"` here.
+      (dsl.eq meta.hour (range "21:00" "02:00"))
       (dsl.inSet tcp.dport (set [
         22
         80
@@ -273,6 +275,10 @@ let
     {
       left = ct.status;
       right = "dnat";
+    }
+    {
+      left = ct.label;
+      right = 0;
     }
   ];
 
@@ -1017,10 +1023,28 @@ rec {
       name = "match-in-bitmask";
       children = [
         (dsl.table "inet" "t" {
-          chains.c.rules = map (match: [
-            (dsl.hasAnyFlag match.left match.right)
-            accept
-          ]) bitmaskMatches;
+          chains.c.rules =
+            map (match: [
+              (dsl.hasAnyFlag match.left match.right)
+              accept
+            ]) bitmaskMatches
+            ++ [
+              [
+                (dsl.eq dsl.fields.udp.dport 4789)
+                (dsl.hasAnyFlag
+                  (dsl.expr.payloadTunnel {
+                    tunnel = "vxlan";
+                    protocol = "tcp";
+                    field = "flags";
+                  })
+                  [
+                    "syn"
+                    "ack"
+                  ]
+                )
+                accept
+              ]
+            ];
         })
       ];
     }

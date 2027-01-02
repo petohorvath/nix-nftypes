@@ -1035,19 +1035,46 @@ in
           op = "in";
         };
       };
-  testOpHasAnyFlagSet = ps (dsl.hasAnyFlag dsl.fields.ct.state (dsl.expr.set [ "established" ])) {
+  testOpHasAnyFlagSingle = ps (dsl.hasAnyFlag dsl.fields.ct.state "established") {
     match = {
       left = {
         ct = {
           key = "state";
         };
       };
-      right = {
-        set = [ "established" ];
-      };
+      right = "established";
       op = "in";
     };
   };
+  testOpHasAnyFlagTunnelTcpFlags =
+    ps
+      (dsl.hasAnyFlag
+        (dsl.expr.payloadTunnel {
+          tunnel = "vxlan";
+          protocol = "tcp";
+          field = "flags";
+        })
+        [
+          "syn"
+          "ack"
+        ]
+      )
+      {
+        match = {
+          left = {
+            payload = {
+              tunnel = "vxlan";
+              protocol = "tcp";
+              field = "flags";
+            };
+          };
+          right = [
+            "syn"
+            "ack"
+          ];
+          op = "in";
+        };
+      };
 
   # =========================================================================
   # Variant namespaces

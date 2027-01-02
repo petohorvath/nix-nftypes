@@ -4741,4 +4741,313 @@ textDriftTests
     }) true;
     expectedError.msg = "is not of type `nft ruleset whose reset of a counter, quota, set, map, or rule is its last command'";
   };
+
+  /*
+    nft's `in` operator emits a flag test `(left & flags) != 0` only for a
+    bare key whose datatype has `bitmask_type` as its basetype (`tcp flags`,
+    including inner-tunnel `tcp flags`, `ct state`, `ct status`, `ct label`,
+    and `ct event`) when the right side is flags (not a range or prefix).
+    For any other key (including `comp flags` and `vxlan flags`, whose
+    datatype is `bitmask_type` directly with `integer_type` as its basetype)
+    or a masked left side, nft loads an exact comparison instead. A raw `in`
+    with a set or `"@name"` reference stays valid (set membership), as does
+    a `meta hour` range, which nft lists with `op = "in"` in Read-back.
+  */
+  testInMatchRequiresBitmaskKey =
+    let
+      match = left: right: {
+        match = {
+          op = "in";
+          inherit left right;
+        };
+      };
+      tcpFlags.payload = {
+        protocol = "tcp";
+        field = "flags";
+      };
+      vxlanTcpFlags.payload = {
+        tunnel = "vxlan";
+        protocol = "tcp";
+        field = "flags";
+      };
+      compFlags.payload = {
+        protocol = "comp";
+        field = "flags";
+      };
+      vxlanFlags.payload = {
+        tunnel = "vxlan";
+        protocol = "vxlan";
+        field = "flags";
+      };
+      metaMark.meta.key = "mark";
+      metaHour.meta.key = "hour";
+      maskedTcpFlags."&" = [
+        tcpFlags
+        {
+          "|" = [
+            "syn"
+            "fin"
+          ];
+        }
+      ];
+      ctState.ct.key = "state";
+      combinedCtState."&" = [
+        ctState
+        ctState
+      ];
+      stateRange.range = [
+        "established"
+        "new"
+      ];
+      accepts = stmt: helpers.validates nftlib.types.statement stmt;
+      acceptsReadBack =
+        stmt:
+        helpers.validates nftlib.types.ruleset {
+          nftables = [
+            {
+              rule = {
+                family = "inet";
+                table = "t";
+                chain = "c";
+                handle = 2;
+                expr = [ stmt ];
+              };
+            }
+          ];
+        };
+    in
+    {
+      expr = {
+        # Valid bare bitmask keys with flag values, lists, ints, or bitops.
+        tcpFlagsScalar = accepts (match tcpFlags "syn");
+        tcpFlagsList = accepts (
+          match tcpFlags [
+            "syn"
+            "ack"
+          ]
+        );
+        tcpFlagsBitOr = accepts (
+          match tcpFlags {
+            "|" = [
+              "syn"
+              "ack"
+            ];
+          }
+        );
+        vxlanTcpFlagsList = accepts (
+          match vxlanTcpFlags [
+            "syn"
+            "ack"
+          ]
+        );
+        ctStateList = accepts (
+          match { ct.key = "state"; } [
+            "established"
+            "related"
+          ]
+        );
+        ctStatusScalar = accepts (match { ct.key = "status"; } "dnat");
+        ctLabelInt = accepts (match { ct.key = "label"; } 127);
+        ctEventScalar = accepts (match { ct.key = "event"; } "new");
+        # Raw `in` with a set or `@name` reference stays valid everywhere.
+        markInSet = accepts (
+          match metaMark {
+            set = [
+              1
+              2
+            ];
+          }
+        );
+        markInSetRef = accepts (match metaMark "@marks");
+        tcpFlagsInSet = accepts (
+          match tcpFlags {
+            set = [
+              "syn"
+              "rst"
+            ];
+          }
+        );
+        maskedInSetRef = accepts (match maskedTcpFlags "@s");
+        # `meta hour` range with `op = "in"` is emitted by nft Read-back
+        # for cross-day ranges and appears in nft's corpus.
+        metaHourRangeInput = accepts (
+          match metaHour {
+            range = [
+              "21:00"
+              "02:00"
+            ];
+          }
+        );
+        metaHourRangeReadBack = acceptsReadBack (
+          match metaHour {
+            range = [
+              "21:00"
+              "02:00"
+            ];
+          }
+        );
+        # nft also lists `op = "in"` for an operation that holds two bitmask
+        # keys. Read-back accepts it, while input rejects it.
+        combinedBitmaskInput = accepts (match combinedCtState "new");
+        combinedBitmaskReadBack = acceptsReadBack (match combinedCtState "new");
+        nestedBitmaskReadBack = acceptsReadBack (
+          match {
+            "|" = [
+              {
+                "&" = [
+                  ctState
+                  "established"
+                ];
+              }
+              {
+                "&" = [
+                  ctState
+                  "related"
+                ];
+              }
+            ];
+          } "new"
+        );
+        tcpFlagsListReadBack = acceptsReadBack (
+          match tcpFlags [
+            "syn"
+            "ack"
+          ]
+        );
+        # nft loads a bare listed rule as an add, so it takes no `in` match
+        # that nft never lists.
+        metaMarkReadBack = acceptsReadBack (match metaMark 2);
+        combinedMarkReadBack = acceptsReadBack (
+          match {
+            "&" = [
+              metaMark
+              metaMark
+            ];
+          } 2
+        );
+        maskedTcpFlagsReadBack = acceptsReadBack (match maskedTcpFlags "syn");
+        ctStateRangeReadBack = acceptsReadBack (match ctState stateRange);
+        combinedBitmaskRangeReadBack = acceptsReadBack (match combinedCtState stateRange);
+        # Non-bitmask keys and masked/concat left sides are rejected.
+        metaMarkScalar = accepts (match metaMark 2);
+        metaMarkList = accepts (
+          match metaMark [
+            1
+            2
+          ]
+        );
+        tcpDportScalar = accepts (
+          match {
+            payload = {
+              protocol = "tcp";
+              field = "dport";
+            };
+          } 22
+        );
+        compFlagsScalar = accepts (match compFlags 2);
+        vxlanFlagsScalar = accepts (match vxlanFlags 2);
+        rawPayloadScalar = accepts (
+          match {
+            payload = {
+              base = "th";
+              offset = 104;
+              len = 8;
+            };
+          } 2
+        );
+        maskedTcpFlagsList = accepts (
+          match maskedTcpFlags [
+            "syn"
+            "fin"
+          ]
+        );
+        maskedTcpFlagsScalar = accepts (match maskedTcpFlags "syn");
+        concatLeft = accepts (
+          match {
+            concat = [
+              tcpFlags
+              metaMark
+            ];
+          } 1
+        );
+        # Non-flag right sides (range/prefix) on bitmask or other keys.
+        tcpFlagsRange = accepts (
+          match tcpFlags {
+            range = [
+              "fin"
+              "syn"
+            ];
+          }
+        );
+        tcpFlagsPrefix = accepts (
+          match tcpFlags {
+            prefix = {
+              addr = "syn";
+              len = 4;
+            };
+          }
+        );
+        metaMarkRange = accepts (
+          match metaMark {
+            range = [
+              1
+              4
+            ];
+          }
+        );
+        metaHourScalar = accepts (match metaHour "12:00");
+      };
+      expected = {
+        tcpFlagsScalar = true;
+        tcpFlagsList = true;
+        tcpFlagsBitOr = true;
+        vxlanTcpFlagsList = true;
+        ctStateList = true;
+        ctStatusScalar = true;
+        ctLabelInt = true;
+        ctEventScalar = true;
+        markInSet = true;
+        markInSetRef = true;
+        tcpFlagsInSet = true;
+        maskedInSetRef = true;
+        metaHourRangeInput = true;
+        metaHourRangeReadBack = true;
+        combinedBitmaskInput = false;
+        combinedBitmaskReadBack = true;
+        nestedBitmaskReadBack = true;
+        tcpFlagsListReadBack = true;
+        metaMarkReadBack = false;
+        combinedMarkReadBack = false;
+        maskedTcpFlagsReadBack = false;
+        ctStateRangeReadBack = false;
+        combinedBitmaskRangeReadBack = false;
+        metaMarkScalar = false;
+        metaMarkList = false;
+        tcpDportScalar = false;
+        compFlagsScalar = false;
+        vxlanFlagsScalar = false;
+        rawPayloadScalar = false;
+        maskedTcpFlagsList = false;
+        maskedTcpFlagsScalar = false;
+        concatLeft = false;
+        tcpFlagsRange = false;
+        tcpFlagsPrefix = false;
+        metaMarkRange = false;
+        metaHourScalar = false;
+      };
+    };
+
+  testInMatchNonBitmaskNamesWorkingForm = {
+    expr = builtins.deepSeq (helpers.validate nftlib.types.statement {
+      match = {
+        op = "in";
+        left.meta.key = "mark";
+        right = 2;
+      };
+    }) true;
+    expectedError = {
+      type = "ThrownError";
+      msg = "ne \\(expr\\.bitAnd key flags\\) 0";
+    };
+  };
 }

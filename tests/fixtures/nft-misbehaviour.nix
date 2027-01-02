@@ -980,5 +980,101 @@ in
       inspect = "nft list chain inet t c";
       misbehaviour = "table inet t {\n\tchain c {\n\t\tip version 0 ip hdrlength 6\n\t}\n}\n";
     }
+    /*
+      nft maps JSON `op = "in"` to OP_IMPLICIT, which emits a flag test
+      `(left & flags) != 0` only for a bare key whose datatype has
+      `bitmask_type` as its basetype when the right side is flags. For a
+      non-bitmask key (`meta mark`), a `bitmask_type` field whose own
+      basetype is `integer_type` (`comp flags`), a masked left side
+      (`tcp flags & (syn | fin)`), or a set or range on the right, nft
+      loads an exact comparison or set lookup instead. The schema rejects
+      non-flag `in` matches (keeping raw `in` with a set or set reference
+      and `meta hour` ranges), and `dsl.hasAnyFlag` refuses sets too.
+    */
+    {
+      name = "in-match-loads-exact-comparison";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables =
+        let
+          tcpFlags.payload = {
+            protocol = "tcp";
+            field = "flags";
+          };
+          inRule = left: right: {
+            add.rule = {
+              family = "inet";
+              table = "t";
+              chain = "c";
+              expr = [
+                {
+                  match = {
+                    op = "in";
+                    inherit left right;
+                  };
+                }
+              ];
+            };
+          };
+        in
+        [
+          { add.table = table; }
+          {
+            add.chain = {
+              family = "inet";
+              table = "t";
+              name = "c";
+            };
+          }
+          (inRule { meta.key = "mark"; } 2)
+          (inRule {
+            payload = {
+              protocol = "comp";
+              field = "flags";
+            };
+          } 2)
+          (inRule
+            {
+              "&" = [
+                tcpFlags
+                {
+                  "|" = [
+                    "syn"
+                    "fin"
+                  ];
+                }
+              ];
+            }
+            [
+              "syn"
+              "fin"
+            ]
+          )
+          (inRule tcpFlags {
+            set = [
+              "syn"
+              "rst"
+            ];
+          })
+          (inRule tcpFlags { set = [ "syn" ]; })
+          (inRule tcpFlags {
+            range = [
+              "fin"
+              "syn"
+            ];
+          })
+        ];
+      inspect = ''
+        nft -j list chain inet t c \
+          | jq -c '.nftables[] | select(.rule) | .rule.expr[]'
+      '';
+      misbehaviour = ''
+        {"match":{"op":"==","left":{"meta":{"key":"mark"}},"right":2}}
+        {"match":{"op":"==","left":{"payload":{"protocol":"comp","field":"flags"}},"right":2}}
+        {"match":{"op":"==","left":{"&":[{"payload":{"protocol":"tcp","field":"flags"}},{"|":["fin","syn"]}]},"right":{"|":["fin","syn"]}}}
+        {"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"flags"}},"right":{"set":["syn","rst"]}}}
+        {"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"flags"}},"right":"syn"}}
+        {"match":{"op":"==","left":{"payload":{"protocol":"tcp","field":"flags"}},"right":{"range":["fin","syn"]}}}
+      '';
+    }
   ];
 }

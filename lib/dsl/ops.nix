@@ -10,6 +10,8 @@
 */
 {
   isMatchKey,
+  isRangeOrPrefix,
+  isSet,
   lib,
   statement,
 }:
@@ -33,12 +35,6 @@ let
         inherit name;
         tag = "match";
       } { inherit op left right; };
-
-  # Whether `right` is a set: an anonymous set or a named set's `@name`.
-  isSet =
-    right:
-    builtins.isAttrs right && builtins.attrNames right == [ "set" ]
-    || builtins.isString right && lib.hasPrefix "@" right;
 
   /*
     The comparison operator `dsl.<name>`. A list on its right is nft's
@@ -143,12 +139,24 @@ let
   notInSet = left: right: mkMatch "notInSet" "!=" left (wrapSet "notInSet" "ne" right);
 
   /*
-    Match when any of `flags` is set in `left`, with the nftables `in`
-    operator: nft tests `(left & flags) != 0`. `left` is the expression
-    under test, such as `tcp.flags`, and `flags` a flag value or a list of
-    them. Returns a match statement, and throws when it doesn't validate.
+    Match when any flag in `right` is set in `left`, with the nftables
+    `in` operator: nft tests `(left & right) != 0`. `left` must be a bare
+    bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or
+    `ct event`), and `right` a flag value, a list of flags, or a binary
+    operation (never a set, range, or prefix). Returns a match statement,
+    and throws when `right` is a set, range, or prefix, `left` is not a
+    bare bitmask key, or the statement doesn't validate.
   */
-  hasAnyFlag = mkMatch "hasAnyFlag" "in";
+  hasAnyFlag =
+    left: right:
+    if isSet right then
+      location.fail (location.builder [ "hasAnyFlag" ])
+        "the right side is a set, which makes the match an exact-match membership test, not a flag test; pass a list of flags to `hasAnyFlag`, or test set membership with `inSet`"
+    else if isRangeOrPrefix right then
+      location.fail (location.builder [ "hasAnyFlag" ])
+        "the right side is a range or prefix, not flags, so nft does not test `(left & flags) != 0`; compare with `eq`, or pass a list of flags to `hasAnyFlag`"
+    else
+      mkMatch "hasAnyFlag" "in" left right;
 in
 {
   inherit
