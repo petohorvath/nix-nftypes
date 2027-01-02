@@ -132,9 +132,11 @@ their body with `types.nullLiteral`.
 `val`, in a set's or map's elements and in a rule's anonymous set alike, but its
 JSON parser reads only `val`, `timeout`, `expires`, and `comment`:
 
-- `elemBody` takes those four fields. Input commands, and `types.expression`,
-  take it, so an `add set` whose element carries a counter fails `validate`.
-- `elemReadBackBody` adds the five statement keys, each with the statement's
+- `elemBody` takes those four fields, with a positive `timeout`. Input commands,
+  and `types.expression`, take it, so an `add set` whose element carries a
+  counter fails `validate`.
+- `elemReadBackBody` takes a `timeout` of 0, as nft lists one below a second,
+  and adds the five statement keys, each with the statement's
   inline body, never a Reference. `types.readBackObject` takes it for a listed
   set, map, element, or rule, so the Read-back of a set with counters validates.
 
@@ -302,6 +304,14 @@ right side or a mangle value it throws, since nft aborts or fails on one there.
 nft lists an element's `counter`, `quota`, `limit`, `ct count`, or `last` beside
 its value, but its JSON parser ignores them, so `expr.elem` rejects them as
 unknown options.
+
+`timeout` is how long the element lives, in seconds, and is positive, as nft
+takes 0 as unset. `expires` is the time an element listed in a set or map has
+left. nft drops `expires` in a statement, so `setStmt`, `mapStmt`, and `meter`
+throw for one; give the element a `timeout`, which `mapStmt` takes on its `key`
+and not on its `data`. The
+[schema coverage](spec-coverage.md#element-lifetimes-nft-drops) describes these
+rules, and how to write an element that doesn't expire.
 
 Top-level match helpers include:
 

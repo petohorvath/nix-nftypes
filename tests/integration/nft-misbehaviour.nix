@@ -65,6 +65,7 @@ lib.listToAttrs (
       "destroy-rule-handle-zero-deletes-every-rule"
       "destroy-tunnel-aborts"
       "element-statements-ignored-on-json"
+      "element-zero-timeout-takes-default"
       "hour-datatype-fails-in-text"
       "in-match-loads-exact-comparison"
       "integer-strings-misread-in-text"
@@ -85,6 +86,7 @@ lib.listToAttrs (
       "secpath-mark-value-loads-as-selector-in-text"
       "set-comment-ignored-on-json"
       "set-flag-loads-as-assignment-in-text"
+      "statement-element-expires-dropped"
       "tunnel-dport-loads-as-sport"
     ];
   };

@@ -14,7 +14,12 @@
 
 let
   inherit (lib) mkOption types;
-  inherit (internal) restrictedUnion submodule taggedUnion;
+  inherit (internal)
+    restrictedUnion
+    submodule
+    taggedUnion
+    withInvariant
+    ;
   inherit (import ./expression-keys.nix { inherit lib; }) isBitmaskKey;
   inherit (primitives) listOrSingleton;
   inherit (primitives.types)
@@ -269,6 +274,47 @@ let
   mangleValue = types.addCheck expr (v: !(holdsStrayElement v)) // {
     description = "mangle value: an expression with no element outside a set";
   };
+
+  # Whether `v` holds an element with a `timeout` or `expires` at any depth.
+  holdsLifetime =
+    v:
+    if builtins.isList v then
+      lib.any holdsLifetime v
+    else
+      builtins.isAttrs v
+      && (
+        (v.elem.timeout or null) != null
+        || (v.elem.expires or null) != null
+        || lib.any holdsLifetime (builtins.attrValues v)
+      );
+
+  /*
+    An element that a `set`, `map`, or `meter` statement writes. nft sends
+    the kernel only the element's own `timeout` (netlink_linearize.c). It
+    drops its `expires`, and every lifetime of an element nested in it,
+    without an error, so the entry would take the set's default timeout,
+    or never expire (ADR 0010). A value that is no expression fails with
+    `expr`'s own description.
+  */
+  statementElement =
+    withInvariant
+      "statement element: an expression without `expires` or a lifetime on a nested element, which nft drops in a statement; set its `timeout` instead"
+      (
+        v:
+        if tagOf v == "elem" then
+          (v.elem.expires or null) == null && !holdsLifetime (v.elem.val or null)
+        else
+          !holdsLifetime v
+      )
+      expr;
+
+  # The value a `map` statement writes. nft drops its `expires` too, and
+  # refuses its `timeout` ("Data expression timeouts are not supported").
+  statementMapValue =
+    withInvariant
+      "map statement value: an expression without `timeout` or `expires`; give the key a `timeout` instead"
+      (v: !holdsLifetime v)
+      expr;
 
   # nft's parser takes these keys in a mangle statement (CTX_F_MANGLE);
   # any other fails with "Invalid mangle statement key".
@@ -648,7 +694,7 @@ let
           description = "operation on the set (add/update/delete)";
         };
         elem = mkOption {
-          type = expr;
+          type = statementElement;
           description = "element to add/update/delete";
         };
         set = mkOption {
@@ -671,11 +717,11 @@ let
           description = "operation (add/update/delete)";
         };
         elem = mkOption {
-          type = expr;
+          type = statementElement;
           description = "key expression";
         };
         data = mkOption {
-          type = expr;
+          type = statementMapValue;
           description = "value expression";
         };
         map = mkOption {
@@ -741,7 +787,7 @@ let
           description = "meter name";
         };
         key = mkOption {
-          type = expr;
+          type = statementElement;
           description = "meter key";
         };
         stmt = mkOption {

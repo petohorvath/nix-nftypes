@@ -127,8 +127,12 @@ in
     value, and the optional `timeout`, `expires`, and `comment`, the fields
     of `elemBody`. The statements nft lists beside an element's value are
     Read-back only (`elemReadBackBody`): its JSON parser ignores them, so
-    `elem` takes none, and there is no element statement either. Returns
-    an elem expression.
+    `elem` takes none, and there is no element statement either.
+    `timeout` is positive, as nft takes 0 as unset. `expires` is for an
+    element listed in a set or map: nft drops it in a statement, so
+    `setStmt`, `mapStmt`, and `meter` throw for one. They also throw for
+    either on a nested element, and `mapStmt` for a `timeout` on its
+    `data`; its `key` takes one. Returns an elem expression.
   */
   elem = expression.fromFields { name = "elem"; };
 

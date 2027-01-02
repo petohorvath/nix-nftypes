@@ -3306,6 +3306,77 @@ in
     expectedError.msg = "`dsl\\.expr\\.elem\\.counter' does not exist";
   };
 
+  # nft takes an element's `timeout` of 0 as unset, and drops `expires`
+  # from the element of a statement.
+  testExprElemZeroTimeoutThrows = {
+    expr = force (
+      dsl.expr.elem {
+        val = "10.0.0.1";
+        timeout = 0;
+      }
+    );
+    expectedError.msg = "`dsl\\.expr\\.elem\\.timeout' is not of type `[^']*positive integer";
+  };
+
+  testStatementElementTakesTimeoutButNoExpires =
+    let
+      builds =
+        lifetime:
+        let
+          element = dsl.expr.elem ({ val = dsl.fields.ip.saddr; } // lifetime);
+        in
+        map (statement: (builtins.tryEval (force statement)).success) [
+          (dsl.setStmt {
+            op = "add";
+            inherit element;
+            set = "s";
+          })
+          (dsl.mapStmt {
+            op = "add";
+            key = element;
+            data = 7;
+            map = "m";
+          })
+          (dsl.meter {
+            name = "mt";
+            key = element;
+            statement = dsl.counter.auto;
+          })
+        ];
+    in
+    {
+      expr = {
+        timeout = builds { timeout = 30; };
+        expires = builds { expires = 30; };
+      };
+      expected = {
+        timeout = [
+          true
+          true
+          true
+        ];
+        expires = [
+          false
+          false
+          false
+        ];
+      };
+    };
+
+  testSetStmtExpiresErrorPointsToTimeout = {
+    expr = force (
+      dsl.setStmt {
+        op = "add";
+        element = dsl.expr.elem {
+          val = dsl.fields.ip.saddr;
+          expires = 30;
+        };
+        set = "s";
+      }
+    );
+    expectedError.msg = "`dsl\\.setStmt\\.elem' is not of type `[^']*set its `timeout` instead";
+  };
+
   testExprElemReadBackKeepsStatements = {
     expr = map (
       tag:
