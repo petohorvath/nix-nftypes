@@ -565,7 +565,6 @@ tool added, so a listed rule in Read-back takes it, and
 
 ```nix
 nftlib.dsl.table "inet" "filter" {
-  flags = [ "dormant" ];
   comment = "managed by Nix";
 
   sets.trusted = {

@@ -6,13 +6,14 @@
 #   - Named sets with three flag combinations: interval, interval+timeout,
 #     dynamic+timeout
 #   - Named counters referenced from rules by name
-#   - Named limit object reused across rules
+#   - Named limit object referenced from rules by name
 #   - Flowtable for the forwarding fast path, referenced by a `flow`
 #     statement in the forward chain
 #   - Verdict map dispatching input by interface to per-zone sub-chains
 #   - Five base chains across both tables plus two regular sub-chains
 #   - Concatenated-key port-forward map: (ext-ip, dport) → (int-ip, dport)
-#   - Rate-limited SSH, ICMP shaping, anti-bruteforce blocklist, logging
+#   - Per-source SSH rate limiting, ICMP shaping, anti-bruteforce sets,
+#     rate-limited logging
 #
 # Its JSON and text forms load the same ruleset, given interfaces eth0 and
 # eth1. Compare with examples/basic-firewall-dsl.nix for the
@@ -27,6 +28,7 @@ let
     eq
     flow
     flush
+    hasAnyFlag
     inSet
     jump
     limit
@@ -34,12 +36,15 @@ let
     masquerade
     reject
     ruleset
+    setStmt
     table
     vmap
     ;
   inherit (nftlib.dsl.fields)
     ct
+    icmpv6
     ip
+    ip6
     meta
     tcp
     ;
@@ -83,10 +88,43 @@ ruleset [
         elements = [ "198.51.100.7" ];
       };
 
-      # Dynamic set populated by a `set` statement on bruteforce hits; entries
-      # expire automatically after 1 minute.
-      ssh_bruteforce = {
+      # Dynamic per-source SSH rate-limit sets; entries expire after 1 minute.
+      # Once a set reaches `size`, new sources are refused until old entries
+      # expire (spoofed SYNs or rotating IPv6 addresses can fill it).
+      ssh_limit_v4 = {
         type = "ipv4_addr";
+        flags = [
+          "dynamic"
+          "timeout"
+        ];
+        timeout = 60;
+        size = 65536;
+      };
+
+      ssh_limit_v6 = {
+        type = "ipv6_addr";
+        flags = [
+          "dynamic"
+          "timeout"
+        ];
+        timeout = 60;
+        size = 65536;
+      };
+
+      # Dynamic sets populated by a `set` statement when a source exceeds the
+      # SSH rate limit; entries expire automatically after 1 minute.
+      ssh_bruteforce_v4 = {
+        type = "ipv4_addr";
+        flags = [
+          "dynamic"
+          "timeout"
+        ];
+        timeout = 60;
+        size = 65536;
+      };
+
+      ssh_bruteforce_v6 = {
+        type = "ipv6_addr";
         flags = [
           "dynamic"
           "timeout"
@@ -101,9 +139,9 @@ ruleset [
     counters.pkts_accepted = { };
     counters.pkts_dropped = { };
 
-    # Named limit object (shared between several rules) --------------------
+    # Named limit object (dedicated to ICMP shaping) -----------------------
 
-    limits.slow = {
+    limits.icmp_rate = {
       rate = 5;
       per = "second";
       burst = 10;
@@ -147,6 +185,20 @@ ruleset [
         prio = 0;
         policy = "drop";
         rules = [
+          # Loopback always allowed
+          [
+            (eq meta.iifname "lo")
+            accept
+          ]
+
+          # Hard-blocked source IPs (checked before established traffic so
+          # newly blocked sources lose active sessions immediately)
+          [
+            (inSet ip.saddr "@blocked_v4")
+            (counter.ref "pkts_dropped")
+            drop
+          ]
+
           # Established/related traffic. The kernel takes a `flow` statement
           # only in a forward chain.
           [
@@ -158,35 +210,40 @@ ruleset [
             accept
           ]
 
-          # Loopback always allowed
+          # ICMP: rate-limited through its own limit object
           [
-            (eq meta.iifname "lo")
+            (eq ip.protocol "icmp")
+            (limit.ref "icmp_rate")
             accept
           ]
 
-          # Hard-blocked source IPs
+          # Essential IPv6 neighbour discovery (router solicitations live in
+          # zone_lan so only LAN hosts can send them)
           [
-            (inSet ip.saddr "@blocked_v4")
-            (counter.ref "pkts_dropped")
-            drop
-          ]
-
-          # ICMP: rate-limited
-          [
-            (eq ip.protocol "icmp")
-            (limit.ref "slow")
+            (inSet icmpv6.type [
+              "nd-neighbor-solicit"
+              "nd-neighbor-advert"
+              "nd-router-advert"
+            ])
             accept
           ]
 
           # Per-interface dispatch
           [ (vmap meta.iifname "@iif_zone") ]
 
-          # Default: log and reject
+          # Default: rate-limit logging, then reject
           [
+            (limit {
+              rate = 5;
+              per = "second";
+              burst = 10;
+            })
             (log {
               prefix = "DROP-IN: ";
               level = "info";
             })
+          ]
+          [
             (reject {
               type = "icmpx";
               code = "admin-prohibited";
@@ -197,6 +254,11 @@ ruleset [
 
       zone_lan = {
         rules = [
+          # IPv6 router solicitations from LAN hosts
+          [
+            (eq icmpv6.type "nd-router-solicit")
+            accept
+          ]
           # Trusted subnets → accept anything
           [
             (inSet ip.saddr "@trusted_lan")
@@ -212,22 +274,102 @@ ruleset [
 
       zone_wan = {
         rules = [
-          # SSH bruteforce guard: already-flagged source IPs get dropped
+          # SSH bruteforce guard: rate-limit logging, then drop flagged sources
           [
             (eq tcp.dport 22)
-            (inSet ip.saddr "@ssh_bruteforce")
+            (inSet ip.saddr "@ssh_bruteforce_v4")
+            (limit {
+              rate = 5;
+              per = "minute";
+              burst = 5;
+            })
             (log {
               prefix = "SSH-BF: ";
               level = "warn";
             })
+          ]
+          [
+            (eq tcp.dport 22)
+            (inSet ip.saddr "@ssh_bruteforce_v4")
+            drop
+          ]
+          [
+            (eq tcp.dport 22)
+            (inSet ip6.saddr "@ssh_bruteforce_v6")
+            (limit {
+              rate = 5;
+              per = "minute";
+              burst = 5;
+            })
+            (log {
+              prefix = "SSH-BF: ";
+              level = "warn";
+            })
+          ]
+          [
+            (eq tcp.dport 22)
+            (inSet ip6.saddr "@ssh_bruteforce_v6")
             drop
           ]
 
-          # SSH with a shared rate limit
+          # Per-source SSH rate limit (IPv4): accept within rate, otherwise
+          # flag the source in @ssh_bruteforce_v4 and drop.
           [
             (eq tcp.dport 22)
-            (limit.ref "slow")
+            (hasAnyFlag ct.state "new")
+            (setStmt {
+              op = "update";
+              element = ip.saddr;
+              set = "@ssh_limit_v4";
+              statements = [
+                (limit {
+                  rate = 10;
+                  per = "minute";
+                  burst = 5;
+                })
+              ];
+            })
             accept
+          ]
+          [
+            (eq tcp.dport 22)
+            (hasAnyFlag ct.state "new")
+            (setStmt {
+              op = "add";
+              element = ip.saddr;
+              set = "@ssh_bruteforce_v4";
+            })
+            drop
+          ]
+
+          # Per-source SSH rate limit (IPv6): accept within rate, otherwise
+          # flag the source in @ssh_bruteforce_v6 and drop.
+          [
+            (eq tcp.dport 22)
+            (hasAnyFlag ct.state "new")
+            (setStmt {
+              op = "update";
+              element = ip6.saddr;
+              set = "@ssh_limit_v6";
+              statements = [
+                (limit {
+                  rate = 10;
+                  per = "minute";
+                  burst = 5;
+                })
+              ];
+            })
+            accept
+          ]
+          [
+            (eq tcp.dport 22)
+            (hasAnyFlag ct.state "new")
+            (setStmt {
+              op = "add";
+              element = ip6.saddr;
+              set = "@ssh_bruteforce_v6";
+            })
+            drop
           ]
 
           # Public web
@@ -247,18 +389,43 @@ ruleset [
         prio = 0;
         policy = "drop";
         rules = [
-          # Established flows take the flowtable's fast path
+          # Hard-blocked source IPs (checked before established traffic so
+          # new and non-offloaded forwarded flows stop immediately; flows
+          # already offloaded to @fastpath bypass this chain until evicted).
+          [
+            (inSet ip.saddr "@blocked_v4")
+            (counter.ref "pkts_dropped")
+            drop
+          ]
+
+          # Offload established flows to the flowtable fast path in its own
+          # rule: `flow add` breaks out of its rule on packets it cannot
+          # offload (such as TCP SYN-ACK or ICMP), so `accept` lives in the
+          # next rule.
           [
             (inSet ct.state [
               "established"
               "related"
             ])
             (flow "fastpath")
+          ]
+          [
+            (inSet ct.state [
+              "established"
+              "related"
+            ])
             accept
           ]
+
           # Outbound from LAN
           [
             (eq meta.iifname "eth1")
+            accept
+          ]
+
+          # Forwarded connections matched by DNAT
+          [
+            (hasAnyFlag ct.status "dnat")
             accept
           ]
         ];

@@ -4683,9 +4683,10 @@ in
   # End-to-end: DSL example is schema-valid and renders non-empty JSON
   # =========================================================================
   # Byte-parity with basic-firewall.nix is not meaningful because the DSL
-  # renderer emits chains alphabetically (input, postrouting, prerouting)
-  # and object kinds in expansion order, while the raw example uses a
-  # different order. Both submissions are semantically identical to nftables.
+  # renderer emits chains alphabetically (forward, input, postrouting,
+  # prerouting) and object kinds in expansion order, while the raw example
+  # uses a different order. Both submissions are semantically identical to
+  # nftables.
 
   testDslExampleValidates = {
     expr = builtins.isString (roundtrip nftlib.types.ruleset fixtures.examples.basicFirewallDsl);
