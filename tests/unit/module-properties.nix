@@ -19,6 +19,21 @@ let
     name = "t";
   };
 
+  # A raw base chain command whose body holds a library's marker.
+  markedChain = fields: {
+    add.chain = {
+      _type = "mylib.chain";
+      family = "inet";
+      table = "t";
+      name = "input";
+      type = "filter";
+      hook = "input";
+      prio = 0;
+      policy = "drop";
+    }
+    // fields;
+  };
+
   hint = "which only the module system resolves; build the value with lib\\.optional, lib\\.optionalAttrs, or `//`$";
 in
 {
@@ -71,10 +86,100 @@ in
     };
   };
 
-  # A library's own `_type` marker is not a module property.
-  testValidateOtherMarkersPass = {
-    expr = validate types.family "inet";
-    expected = "inet";
+  # Cleaning strips a library's own `_type` marker and renders the value
+  # under it, so a module property there would reach nft, which ignores a
+  # `policy` it can't read and loads the chain without one.
+  testMarkedValuePasses = {
+    expr = toJson {
+      nftables = [
+        {
+          add.table = table // {
+            _type = "mylib.table";
+          };
+        }
+      ];
+    };
+    expected = toJson { nftables = [ { add.table = table; } ]; };
+  };
+
+  testToJsonMarkedBodyThrows = {
+    expr = toJson { nftables = [ (markedChain { policy = lib.mkForce "drop"; }) ]; };
+    expectedError = {
+      type = "ThrownError";
+      msg = "^nix-nftypes: toJson: nftables\\.0\\.add\\.chain\\.policy: got lib\\.mkOverride, as lib\\.mkDefault and lib\\.mkForce make, ${hint}";
+    };
+  };
+
+  testToTextMarkedBodyThrows = {
+    expr = toText { nftables = [ (markedChain { prio = lib.mkDefault 0; }) ]; };
+    expectedError = {
+      type = "ThrownError";
+      msg = "^nix-nftypes: toText: nftables\\.0\\.add\\.chain\\.prio: got lib\\.mkOverride, as lib\\.mkDefault and lib\\.mkForce make, ${hint}";
+    };
+  };
+
+  testRulesetMarkedBodyThrows = {
+    expr = dsl.ruleset [ (markedChain { policy = lib.mkIf true "drop"; }) ];
+    expectedError = {
+      type = "ThrownError";
+      msg = "^nix-nftypes: dsl\\.ruleset: 0\\.add\\.chain\\.policy: got lib\\.mkIf, ${hint}";
+    };
+  };
+
+  testNestedMarkersThrow = {
+    expr = toJson {
+      _type = "mylib.ruleset";
+      nftables = [ (markedChain { policy = lib.mkForce "drop"; } // { _type = "mylib.command"; }) ];
+    };
+    expectedError = {
+      type = "ThrownError";
+      msg = "^nix-nftypes: toJson: nftables\\.0\\.add\\.chain\\.policy: got lib\\.mkOverride, as lib\\.mkDefault and lib\\.mkForce make, ${hint}";
+    };
+  };
+
+  # These kinds can refer to themselves, so a search that entered one might
+  # not end, or might force an option without a value. `dsl.ruleset` passes
+  # a raw command's values through.
+  testSelfReferentialKindsPass = {
+    expr =
+      let
+        passes =
+          value:
+          builtins.length
+            (dsl.ruleset [
+              {
+                add.table = table // {
+                  comment = value;
+                };
+              }
+            ]).nftables == 1;
+        configuration = lib.evalModules {
+          modules = [ { options.unset = lib.mkOption { type = lib.types.str; }; } ];
+        };
+        cyclic = marker: lib.fix (self: marker // { inherit self; });
+      in
+      {
+        configuration = passes configuration;
+        derivation = passes (cyclic {
+          type = "derivation";
+        });
+        flake = passes (cyclic {
+          _type = "flake";
+        });
+        option = passes configuration.options.unset;
+        optionType = passes lib.types.str;
+        pkgs = passes (cyclic {
+          _type = "pkgs";
+        });
+      };
+    expected = {
+      configuration = true;
+      derivation = true;
+      flake = true;
+      option = true;
+      optionType = true;
+      pkgs = true;
+    };
   };
 
   testStatementBuilderBodyThrows = {

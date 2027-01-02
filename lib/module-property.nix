@@ -21,15 +21,27 @@ let
 
   firstFound = lib.findFirst (found: found != null) null;
 
-  # A value of another kind, such as an option type or a derivation, can
-  # refer to itself, so the walk doesn't enter it.
-  isOtherKind = value: value ? _type || lib.isDerivation value;
+  # The `_type` of each nixpkgs or Nix value that can refer to itself. An
+  # evaluated option or configuration also throws where it has no value.
+  selfReferentialKinds = [
+    "configuration"
+    "flake"
+    "option"
+    "option-type"
+    "pkgs"
+  ];
+
+  # Whether the walk must stay out of `value`, because it might not end
+  # there. It enters a value with any other `_type`, such as a library's own
+  # marker: cleaning (./clean.nix) strips the marker and renders the rest.
+  isSelfReferential =
+    value: builtins.elem (value._type or null) selfReferentialKinds || lib.isDerivation value;
 
   find =
     path: value:
     if isProperty value then
       { inherit path value; }
-    else if builtins.isAttrs value && !(isOtherKind value) then
+    else if builtins.isAttrs value && !(isSelfReferential value) then
       firstFound (map (name: find (path ++ [ name ]) value.${name}) (builtins.attrNames value))
     else if builtins.isList value then
       firstFound (lib.imap0 (index: find (path ++ [ (toString index) ])) value)
