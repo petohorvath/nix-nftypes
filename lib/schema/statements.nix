@@ -210,7 +210,7 @@ let
     `op = "in"` (`relational_binop_postprocess` in
     src/netlink_delinearize.c), though it loads that listing as an exact
     comparison. An operation on one bitmask key is never listed so, as nft
-    folds its constant masks into the flags.
+    folds its constant masks into the flags, and it lists a shift with `!=`.
   */
   isValidInMatch =
     left: right:
