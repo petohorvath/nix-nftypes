@@ -432,6 +432,27 @@ in
         }
       ];
     } "add rule ip t c meta mark set tcp")
+    /*
+      nft's text reads a leading 0 as octal and `0x` as hexadecimal, while
+      its JSON parser takes no string in an integer field, so text refuses
+      such a string there. The timeout is what `10m` and the `s` that text
+      writes after it would make: nft reads it as milliseconds, as written.
+    */
+    {
+      name = "integer-strings-misread-in-text";
+      knownDifference = "docs/text-coverage.md";
+      ruleset = ipTable;
+      inspect = ''
+        cat > subject.nft <<'EOF'
+        add set ip t s { type ipv4_addr; size 0x10; timeout 10ms; }
+        add chain ip t c
+        add rule ip t c ip saddr 10.0.0.0/024
+        EOF
+        nft -f subject.nft
+        nft list ruleset | grep -o -E 'size [0-9]+|timeout .*|ip saddr .*'
+      '';
+      misbehaviour = "size 16\ntimeout 10ms\nip saddr 10.0.0.0/20\n";
+    }
     (partialChainCase "chain-hook-without-type" { hook = "input"; })
     (partialChainCase "chain-type-without-hook" { type = "filter"; })
     (partialChainCase "chain-prio-without-hook" { prio = 0; })

@@ -37,7 +37,7 @@ let
     renderSetElementIn
     slotOfDatatype
     ;
-  inherit (primitives) quoteIfname safeToken;
+  inherit (primitives) quoteIfname safeInteger safeToken;
   inherit (statements) renderRuleExpr;
 
   renderInnerExpression = ctx: e: renderExpression (resetPrec ctx) e;
@@ -104,7 +104,7 @@ let
   renderNameOrHandle =
     position: what: body:
     if (body.name or null) == null && (body.handle or null) != null then
-      "handle ${safeToken "${what} handle" body.handle}"
+      "handle ${safeInteger "${what} handle" body.handle}"
     else
       primitives.safeName position "${what} name" body.name;
 
@@ -360,9 +360,9 @@ let
     let
       pos =
         if (body.handle or null) != null then
-          " handle ${safeToken "rule handle" body.handle}"
+          " handle ${safeInteger "rule handle" body.handle}"
         else if (body.index or null) != null then
-          " index ${safeToken "rule index" body.index}"
+          " index ${safeInteger "rule index" body.index}"
         else
           "";
     in
@@ -404,13 +404,13 @@ let
       lib.optional ((body.flags or null) != null)
         "flags ${primitives.flags { field = "${kind} flags"; } body.flags}"
     ++ lib.optional ((body.policy or null) != null) "policy ${safeToken "${kind} policy" body.policy}"
-    ++ lib.optional ((body.size or null) != null) "size ${safeToken "${kind} size" body.size}"
+    ++ lib.optional ((body.size or null) != null) "size ${safeInteger "${kind} size" body.size}"
     ++ lib.optional (
       (body.timeout or null) != null
-    ) "timeout ${safeToken "${kind} timeout" body.timeout}s"
+    ) "timeout ${safeInteger "${kind} timeout" body.timeout}s"
     ++
       lib.optional ((body."gc-interval" or null) != null)
-        "gc-interval ${safeToken "${kind} gc-interval" body."gc-interval"}s"
+        "gc-interval ${safeInteger "${kind} gc-interval" body."gc-interval"}s"
     ++ lib.optional ((body."auto-merge" or null) == true) "auto-merge"
     ++ stmtLines
     ++ lib.optional (elemList != [ ]) (renderElements keySlot dataSlot ctx elemList)
@@ -472,7 +472,7 @@ let
     let
       count =
         name:
-        if (body.${name} or null) == null then "0" else safeToken "counter object ${name}" body.${name};
+        if (body.${name} or null) == null then "0" else safeInteger "counter object ${name}" body.${name};
     in
     lib.optionalString (
       (body.packets or null) != null || (body.bytes or null) != null
@@ -498,11 +498,11 @@ let
     lib.concatStringsSep " " (
       lib.optional ((body.inv or null) == true) "over"
       ++ [
-        "${if (body.bytes or null) == null then "0" else safeToken "quota object bytes" body.bytes} bytes"
+        "${if (body.bytes or null) == null then "0" else safeInteger "quota object bytes" body.bytes} bytes"
       ]
       ++ lib.optional (
         (body.used or null) != null
-      ) "used ${safeToken "quota object used" body.used} bytes"
+      ) "used ${safeInteger "quota object used" body.used} bytes"
     );
 
   renderQuotaBody =
@@ -521,7 +521,7 @@ let
     [
       "${
         if (body.inv or null) == true then "over" else "until"
-      } ${safeToken "ct count object val" body.val}"
+      } ${safeInteger "ct count object val" body.val}"
     ]
     ++ lib.optional (
       (body.comment or null) != null
@@ -576,7 +576,7 @@ let
         else
           let
             entries = lib.mapAttrsToList (
-              k: v: "${safeToken "ct timeout policy key" k}: ${safeToken "ct timeout policy value" v}"
+              k: v: "${safeToken "ct timeout policy key" k}: ${safeInteger "ct timeout policy value" v}"
             ) body.policy;
           in
           [ "policy = { ${lib.concatStringsSep ", " entries} }" ];
@@ -598,15 +598,15 @@ let
     _ctx: body:
     let
       line =
-        name: suffix:
+        render: name: suffix:
         lib.optional ((body.${name} or null) != null)
-          "${name} ${safeToken "ct expectation ${name}" body.${name}}${suffix}";
+          "${name} ${render "ct expectation ${name}" body.${name}}${suffix}";
     in
-    line "protocol" ""
-    ++ line "dport" ""
-    ++ line "timeout" "ms"
-    ++ line "size" ""
-    ++ line "l3proto" ""
+    line safeToken "protocol" ""
+    ++ line safeInteger "dport" ""
+    ++ line safeInteger "timeout" "ms"
+    ++ line safeInteger "size" ""
+    ++ line safeToken "l3proto" ""
     ++ lib.optional (
       (body.comment or null) != null
     ) "comment ${primitives.quoteString "ct expectation comment" body.comment}";
@@ -635,8 +635,8 @@ let
     body:
     lib.concatStringsSep "; " (
       [
-        "mss ${safeToken "synproxy object mss" body.mss}"
-        "wscale ${safeToken "synproxy object wscale" body.wscale}"
+        "mss ${safeInteger "synproxy object mss" body.mss}"
+        "wscale ${safeInteger "synproxy object wscale" body.wscale}"
       ]
       ++ lib.optional ((body.flags or null) != null) (
         primitives.flags {

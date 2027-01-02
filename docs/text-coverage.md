@@ -390,12 +390,21 @@ elements with the set, whose type lets the renderer quote them. Time strings
 such as `1h` and class ids such as `1:2` also lex as one token, but the
 renderer refuses them too.
 
-The text renderer checks every value it writes bare, including enum,
-closed-set, and integer fields such as a chain `policy`, a log `level`, or a
-set `size`: each must be an integer, or a string that passes the bare-token
-check. The renderer matches the few other spellings exactly: a match operator,
-an indexed header field such as `sid[1]`, and a two-word key such as
-`ip saddr`.
+The text renderer checks every value it writes bare, including enum and
+closed-set fields such as a chain `policy` or a log `level`: each must be an
+integer, or a string that passes the bare-token check. The renderer matches the
+few other spellings exactly: a match operator, an indexed header field such as
+`sid[1]`, and a two-word key such as `ip saddr`.
+
+An integer field, such as a set `size`, an element `timeout`, a prefix `len`, or
+the index in `sid[1]`, takes an integer, or a string of decimal digits without a
+leading zero. The renderer refuses any other string and names the field. nft's
+text would load a `len` of `"024"` as 20 and a `size` of `"0x10"` as 16, and a
+`timeout` of `"10m"` would merge with the `s` written after it and load as 10
+milliseconds. nft's JSON parser takes no string in these fields, apart from the
+index. The `integer-strings-misread-in-text` case of
+`integration-nft-misbehaviour` asserts that nft still reads them so. A chain
+or flowtable `prio` takes only an integer.
 
 The bare-token check accepts a string only if nft's lexer reads all of it as one
 token: a name or keyword, optionally with a trailing `*`, a number, a time such

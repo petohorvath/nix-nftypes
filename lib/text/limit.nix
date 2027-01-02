@@ -6,7 +6,7 @@
 { lib, primitives }:
 
 let
-  inherit (primitives) safeToken;
+  inherit (primitives) safeInteger safeToken;
 
   /*
     The rate clause, spelled so that text loads what JSON loads
@@ -15,9 +15,9 @@ let
       writes without a unit; its burst is in packets, and JSON ignores
       `burst_unit`;
     - any other unit is a byte rate, whose burst unit defaults to bytes;
-    - a burst of 0 is the default either way (JSON turns a packet burst
-      of 0 into 5, as text does without one), so it is left out: nft's
-      text refuses `burst 0 packets` inline.
+    - a burst of 0, or `"0"`, is the default either way (JSON turns a
+      packet burst of 0 into 5, as text does without one), so it is left
+      out: nft's text refuses `burst 0 packets` inline.
   */
   renderRate =
     body:
@@ -29,17 +29,17 @@ let
       # one, even an ignored burst unit, so none can add to the clause.
       checkedBurstUnit = if burstUnit == null then null else safeToken "limit burst_unit" burstUnit;
       packetRate = rateUnit == null || rateUnit == "packets";
-      rate = safeToken "limit rate" body.rate;
+      rate = safeInteger "limit rate" body.rate;
       per = safeToken "limit per" body.per;
       rateClause =
         if packetRate then "${rate}/${per}" else "${rate} ${safeToken "limit rate_unit" rateUnit}/${per}";
       burstClause =
-        if burst == null || burst == 0 then
+        if burst == null || burst == 0 || burst == "0" then
           ""
         else if packetRate then
-          builtins.seq checkedBurstUnit " burst ${safeToken "limit burst" burst} packets"
+          builtins.seq checkedBurstUnit " burst ${safeInteger "limit burst" burst} packets"
         else
-          " burst ${safeToken "limit burst" burst} ${
+          " burst ${safeInteger "limit burst" burst} ${
              if checkedBurstUnit == null then "bytes" else checkedBurstUnit
            }";
     in

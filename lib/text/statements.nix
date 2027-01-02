@@ -33,7 +33,7 @@ let
     renderVerdict
     ;
   inherit (lib) optionalString;
-  inherit (primitives) safeToken;
+  inherit (primitives) safeInteger safeToken;
 
   # ---- helpers ---------------------------------------------------------
 
@@ -204,8 +204,8 @@ let
         ]
         ++ lib.optional (
           (body.packets or null) != null
-        ) "packets ${safeToken "counter packets" body.packets}"
-        ++ lib.optional ((body.bytes or null) != null) "bytes ${safeToken "counter bytes" body.bytes}";
+        ) "packets ${safeInteger "counter packets" body.packets}"
+        ++ lib.optional ((body.bytes or null) != null) "bytes ${safeInteger "counter bytes" body.bytes}";
       in
       lib.concatStringsSep " " parts;
 
@@ -244,12 +244,12 @@ let
       let
         unit = field: value: if value == null then "bytes" else safeToken "quota ${field}" value;
         head = "quota" + optionalString ((body.inv or null) == true) " over";
-        valPart = " ${safeToken "quota val" body.val} ${unit "val_unit" (body.val_unit or null)}";
+        valPart = " ${safeInteger "quota val" body.val} ${unit "val_unit" (body.val_unit or null)}";
         usedPart =
           if (body.used or null) == null then
             ""
           else
-            " used ${safeToken "quota used" body.used} ${unit "used_unit" (body.used_unit or null)}";
+            " used ${safeInteger "quota used" body.used} ${unit "used_unit" (body.used_unit or null)}";
       in
       head + valPart + usedPart;
 
@@ -453,11 +453,11 @@ let
       ++ lib.optional (
         (body.prefix or null) != null
       ) "prefix ${primitives.quoteLogPrefix "log prefix" body.prefix}"
-      ++ lib.optional ((body.group or null) != null) "group ${safeToken "log group" body.group}"
-      ++ lib.optional ((body.snaplen or null) != null) "snaplen ${safeToken "log snaplen" body.snaplen}"
+      ++ lib.optional ((body.group or null) != null) "group ${safeInteger "log group" body.group}"
+      ++ lib.optional ((body.snaplen or null) != null) "snaplen ${safeInteger "log snaplen" body.snaplen}"
       ++
         lib.optional ((body."queue-threshold" or null) != null)
-          "queue-threshold ${safeToken "log queue-threshold" body."queue-threshold"}"
+          "queue-threshold ${safeInteger "log queue-threshold" body."queue-threshold"}"
       ++ lib.optional ((body.level or null) != null) "level ${safeToken "log level" body.level}"
       ++ renderLogFlags (body.flags or null);
     in
@@ -474,7 +474,7 @@ let
       size ? null,
     }:
     "meter ${primitives.safeName "identifier" "meter name" name}"
-    + optionalString (size != null) " size ${safeToken "meter size" size}"
+    + optionalString (size != null) " size ${safeInteger "meter size" size}"
     + " { ${renderInnerExpression ctx key} ${renderStatement (resetPrec ctx) stmt} }";
 
   # queue: `queue [flags <f>] num <n>` for a number or range, and
@@ -515,7 +515,7 @@ let
     else
       "ct count"
       + optionalString ((body.inv or null) == true) " over"
-      + " ${safeToken "ct count val" body.val}";
+      + " ${safeInteger "ct count val" body.val}";
 
   # xt: deprecated escape hatch. Render as `xt <type> "<name>"`.
   renderXt =
@@ -533,7 +533,7 @@ let
     else if builtins.isInt body.used && body.used < -1 then
       primitives.refuseNoTextSpelling "last used" "JSON loads a negative time other than -1 (never) as a huge one."
     else
-      "last used ${safeToken "last used" body.used}ms";
+      "last used ${safeInteger "last used" body.used}ms";
 
   # flow <op> @<flowtable>, the reference printed as stored.
   renderFlow =
@@ -564,8 +564,10 @@ let
     else if builtins.isAttrs body && !(body ? map) then
       lib.concatStringsSep " " (
         [ "synproxy" ]
-        ++ lib.optional ((body.mss or null) != null) "mss ${safeToken "synproxy mss" body.mss}"
-        ++ lib.optional ((body.wscale or null) != null) "wscale ${safeToken "synproxy wscale" body.wscale}"
+        ++ lib.optional ((body.mss or null) != null) "mss ${safeInteger "synproxy mss" body.mss}"
+        ++ lib.optional (
+          (body.wscale or null) != null
+        ) "wscale ${safeInteger "synproxy wscale" body.wscale}"
         ++ lib.optional ((body.flags or null) != null) (
           primitives.flags {
             field = "synproxy flags";

@@ -67,6 +67,7 @@ lib.listToAttrs (
       "element-statements-ignored-on-json"
       "hour-datatype-fails-in-text"
       "in-match-loads-exact-comparison"
+      "integer-strings-misread-in-text"
       "keyword-map-name-fails-in-text"
       "list-ct-expectation-lists-table"
       "list-ct-timeout-aborts"

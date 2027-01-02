@@ -28,7 +28,7 @@
 
 let
   inherit (context) resetPrec withPrec;
-  inherit (primitives) safeToken;
+  inherit (primitives) safeInteger safeToken;
   inherit (import ../range-string.nix { }) isRangeString;
   inherit (import ../schema/expression-keys.nix { inherit lib; })
     keysByTag
@@ -102,7 +102,7 @@ let
     then
       primitives.refuseNoTextSpelling "prefix addr" "`${rendered}` is no address, and nft's lexer would not end it before the `/`."
     else
-      "${rendered}/${safeToken "prefix len" len}";
+      "${rendered}/${safeInteger "prefix len" len}";
 
   # Range: <lo>-<hi>, each end rendered by `renderEnd`. Schema enforces
   # exactly two elements.
@@ -421,7 +421,7 @@ let
   renderPayload =
     _ctx: body:
     if body ? base && body ? offset && body ? len then
-      "@${safeToken "payload base" body.base},${safeToken "payload offset" body.offset},${safeToken "payload len" body.len}"
+      "@${safeToken "payload base" body.base},${safeInteger "payload offset" body.offset},${safeInteger "payload len" body.len}"
     else if body ? tunnel then
       "${renderPayloadHeader "payload tunnel" body.tunnel} ${renderPayloadHeader "payload protocol" body.protocol} ${renderPayloadField body.protocol body.field}"
     else
@@ -462,8 +462,11 @@ let
   # nft names a routing header's addresses with an index, as `sid[1]`.
   renderExthdrField =
     field:
-    if builtins.isString field && builtins.match "(addr|sid)\\[[0-9]+]" field != null then
-      field
+    let
+      indexed = if builtins.isString field then builtins.match "(addr|sid)\\[([0-9]+)]" field else null;
+    in
+    if indexed != null then
+      "${builtins.elemAt indexed 0}[${safeInteger "exthdr field" (builtins.elemAt indexed 1)}]"
     else
       renderHeaderField "exthdr field" field;
 
@@ -487,7 +490,7 @@ let
   renderTcpOption =
     _ctx: body:
     if body ? base then
-      "tcp option @${safeToken "tcp option base" body.base},${safeToken "tcp option offset" body.offset},${safeToken "tcp option len" body.len}"
+      "tcp option @${safeInteger "tcp option base" body.base},${safeInteger "tcp option offset" body.offset},${safeInteger "tcp option len" body.len}"
     else if (body.field or null) == null then
       "tcp option ${safeToken "tcp option name" body.name}"
     else
@@ -507,7 +510,7 @@ let
     else
       "sctp chunk ${safeToken "sctp chunk name" body.name} ${renderHeaderField "sctp chunk field" body.field}";
 
-  renderDccpOption = _ctx: body: "dccp option ${safeToken "dccp option type" body.type}";
+  renderDccpOption = _ctx: body: "dccp option ${safeInteger "dccp option type" body.type}";
 
   renderMeta = _ctx: body: "meta ${safeToken "meta key" body.key}";
 
@@ -551,30 +554,30 @@ let
   renderNumgen =
     _ctx: body:
     let
-      base = "numgen ${safeToken "numgen mode" body.mode} mod ${safeToken "numgen mod" body.mod}";
+      base = "numgen ${safeToken "numgen mode" body.mode} mod ${safeInteger "numgen mod" body.mod}";
     in
     base
     + lib.optionalString (
       (body.offset or null) != null
-    ) " offset ${safeToken "numgen offset" body.offset}";
+    ) " offset ${safeInteger "numgen offset" body.offset}";
 
   renderJhash =
     ctx: body:
     let
-      base = "jhash ${renderExpression (resetPrec ctx) body.expr} mod ${safeToken "jhash mod" body.mod}";
+      base = "jhash ${renderExpression (resetPrec ctx) body.expr} mod ${safeInteger "jhash mod" body.mod}";
     in
     base
-    + lib.optionalString ((body.seed or null) != null) " seed ${safeToken "jhash seed" body.seed}"
+    + lib.optionalString ((body.seed or null) != null) " seed ${safeInteger "jhash seed" body.seed}"
     + lib.optionalString (
       (body.offset or null) != null
-    ) " offset ${safeToken "jhash offset" body.offset}";
+    ) " offset ${safeInteger "jhash offset" body.offset}";
 
   renderSymhash =
     _ctx: body:
-    "symhash mod ${safeToken "symhash mod" body.mod}"
+    "symhash mod ${safeInteger "symhash mod" body.mod}"
     + lib.optionalString (
       (body.offset or null) != null
-    ) " offset ${safeToken "symhash offset" body.offset}";
+    ) " offset ${safeInteger "symhash offset" body.offset}";
 
   # FIB: `fib <flags> <result>`, where flags is dot-separated when multiple.
   renderFib =
@@ -610,7 +613,7 @@ let
         "ipsec"
       ]
       ++ lib.optional ((body.dir or null) != null) (safeToken "ipsec dir" body.dir)
-      ++ lib.optional ((body.spnum or null) != null) "spnum ${safeToken "ipsec spnum" body.spnum}"
+      ++ lib.optional ((body.spnum or null) != null) "spnum ${safeInteger "ipsec spnum" body.spnum}"
       ++ lib.optional ((body.family or null) != null) (safeToken "ipsec family" body.family)
       ++ [ (safeToken "ipsec key" body.key) ];
     in
@@ -629,8 +632,8 @@ let
       comment ? null,
     }:
     renderValueIn slot (resetPrec ctx) val
-    + lib.optionalString (timeout != null) " timeout ${safeToken "element timeout" timeout}s"
-    + lib.optionalString (expires != null) " expires ${safeToken "element expires" expires}s"
+    + lib.optionalString (timeout != null) " timeout ${safeInteger "element timeout" timeout}s"
+    + lib.optionalString (expires != null) " expires ${safeInteger "element expires" expires}s"
     + lib.optionalString (
       comment != null
     ) " comment ${primitives.quoteString "element comment" comment}";
