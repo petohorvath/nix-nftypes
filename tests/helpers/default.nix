@@ -38,6 +38,7 @@ in
     in
     {
       bareToken = refusal "refusing to render a bare nft token";
+      integer = refusal "refusing to render a value that is no plain integer";
       ifname = refusal "refusing to render an interface name";
       quotedString = refusal "refusing to render a string containing a character unsafe";
       logPrefix = refusal "refusing to render a log prefix that nft's text would not";

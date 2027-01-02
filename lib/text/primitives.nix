@@ -12,8 +12,12 @@
                      asserted to load as written (no `$`, 1-127 bytes).
     quoteIfname    — render an interface name; always double-quoted, and
                      asserted to be a name the kernel could give a device.
-    safeToken      — render a value written bare: an integer, or a string
-                     asserted safe to emit as a bare token, unchanged.
+    safeToken      — render a word written bare: a string asserted safe to
+                     emit as a bare token, unchanged, or an integer.
+    safeInteger    — render the value of an integer field: an integer, or a
+                     plain decimal string. Every field that holds a number
+                     calls it, but a chain or flowtable priority
+                     (`priority`).
     wordOf         — render a bare token that must be one of the given
                      words.
     range          — write two rendered ends as a range.
@@ -215,16 +219,16 @@ let
 
   /*
     SECURITY-CRITICAL: every value the renderer writes bare (payload
-    protocol and field, ct key, enum fields such as a chain policy,
-    integer fields such as a set size) lands in the surrounding nft text
-    as is. Raw attrsets bypass the schema, so the renderer is the last
-    line of defence (ADR 0004): what nft's lexer doesn't read as part of
-    the token parses as further conditions, statements, or commands. The
-    few spellings that aren't one token, such as a match operator, are
-    matched exactly by their renderers instead. An integer renders with
-    `toString`; anything else must be a string that passes the shared
-    `nft-safe-scalar` predicate, so a string in an integer field gets the
-    same check.
+    protocol and field, ct key, enum fields such as a chain policy) lands
+    in the surrounding nft text as is. Raw attrsets bypass the schema, so
+    the renderer is the last line of defence (ADR 0004): what nft's lexer
+    doesn't read as part of the token parses as further conditions,
+    statements, or commands. The few spellings that aren't one token, such
+    as a match operator, are matched exactly by their renderers instead.
+    An integer renders with `toString`; anything else must be a string that
+    passes the shared `nft-safe-scalar` predicate. An integer field takes
+    `safeInteger` instead: `010` and `10m` pass this check, but don't load
+    there as they read.
   */
   safeToken =
     field: s:
@@ -239,6 +243,27 @@ let
           value = s;
         }
         "refusing to render a bare nft token that nft's lexer doesn't read as one token: a name or keyword, optionally with a trailing `*`, a number, a time, a class id, an IPv4, IPv6 or MAC address, or `*`. The renderer emits the value verbatim into a `tcp <field>` / `meta <key>` / `ct <key>` / `ip option <name>` / similar clause, and the lexer ends a token at the first byte that can't continue it, so the rest would load as further nft syntax: conditions, a verdict or whole commands.";
+
+  /*
+    SECURITY-CRITICAL: the value of an integer field. nft's lexer reads a
+    leading 0 as octal and `0x` as hexadecimal, so a prefix length `024`
+    loads as 20, and a unit written after a time continues it, so a
+    timeout `10m` and the `s` after it load as 10 ms. Both are safe bare
+    tokens. nft's JSON parser takes no string in these fields, apart from
+    the index in `sid[1]`, which is part of a field name.
+  */
+  safeInteger =
+    field: value:
+    if builtins.isInt value then
+      toString value
+    else if builtins.isString value && builtins.match "0|[1-9][0-9]*" value != null then
+      value
+    else
+      refuse
+        {
+          inherit field value;
+        }
+        "refusing to render a value that is no plain integer in a field that holds a number. Write an integer, or a string of decimal digits without a leading zero, in the field's own unit. nft's text reads `024` as octal and `0x10` as hexadecimal, and a time such as `10m` would merge with the unit written after it and load as `10ms`.";
 
   refuseUnknownWord =
     field: s:
@@ -440,6 +465,7 @@ in
     refuseNoTextSpelling
     refuseUnidentified
     refuseUnknownWord
+    safeInteger
     safeName
     safeToken
     wordOf
