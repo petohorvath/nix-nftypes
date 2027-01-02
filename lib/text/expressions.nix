@@ -2,7 +2,8 @@
   Renderer for the recursive `expression` type. Mirrors the schema layout
   in lib/schema/expressions.nix:
     - scalar fallbacks: string, int, bool;
-    - bare list (used inside set/concat/range bodies);
+    - bare list, refused but in a value of a bitmask type and on the right
+      of a match;
     - tagged union (the schema's `taggedExpression`) dispatched by single key.
 
   Two contexts in which expressions appear:
@@ -31,6 +32,8 @@ let
   inherit (primitives) safeInteger safeToken;
   inherit (import ../range-string.nix { }) isRangeString;
   inherit (import ../schema/expression-keys.nix { inherit lib; })
+    isBitmaskDatatype
+    isBitmaskKey
     keysByTag
     quoteOf
     quoteOfDatatype
@@ -110,22 +113,42 @@ let
     renderEnd: xs:
     primitives.range "range" (renderEnd (builtins.elemAt xs 0)) (renderEnd (builtins.elemAt xs 1));
 
+  # The operands of a binary operation, or none for any other value.
+  operandsOf =
+    v:
+    let
+      tags = if builtins.isAttrs v then builtins.attrNames v else [ ];
+      tag = builtins.head tags;
+    in
+    if builtins.length tags == 1 && binopPrec ? ${tag} && builtins.isList v.${tag} then
+      v.${tag}
+    else
+      [ ];
+
   /*
     nft's grammar is left-associative, and its JSON parser folds an operand
     list left (`[a b c]` is `(a op b) op c`). The first operand needs
     parens only below this precedence; every later one also at it, or
     `mark << (1 << 2)` would load as `mark << 1 << 2`, which is `mark << 3`.
+    `renderSecondOfTwo` renders the second operand when there are two, the
+    only one that JSON takes a bare list for (see `renderBitmaskIn`).
   */
   renderOperationOf =
-    renderOperand: op: ctx: xs:
+    {
+      renderOperand,
+      renderSecondOfTwo ? renderOperand,
+    }:
+    op: ctx: xs:
     let
       myPrec = binopPrec.${op};
-      renderAt = index: renderOperand (withPrec (if index == 0 then myPrec else myPrec + 1) ctx);
+      renderAt =
+        index:
+        (if index == 1 && builtins.length xs == 2 then renderSecondOfTwo else renderOperand) (
+          withPrec (if index == 0 then myPrec else myPrec + 1) ctx
+        );
       rendered = lib.concatStringsSep " ${op} " (lib.imap0 renderAt xs);
     in
     if myPrec < ctx.parentPrec then "(${rendered})" else rendered;
-
-  # ---- quoted values ----------------------------------------------------
 
   # The strings nft's JSON parser reads as numbers wherever an expression
   # goes (constant_tbl in json_parse_constant), as its text does when they
@@ -146,6 +169,79 @@ let
 
   isConstantWord = v: builtins.elem v constantWords;
 
+  # ---- bare lists -------------------------------------------------------
+
+  refuseList =
+    field: xs:
+    primitives.refuseNoTextSpelling field (
+      if xs == [ ] then
+        "JSON reads an empty list as zero of the type at this position, and text has no empty list. Write the zero value, such as `0` for flags."
+      else
+        "JSON reads a bare list as one value, its items combined, and takes only constant flags of a bitmask, such as `tcp flags`, and not in every position. Text spells that with `|`, which also combines numbers and addresses, so the renderer writes it only where it knows that JSON takes the list. Combine flags with `dsl.expr.bitOr`."
+    );
+
+  /*
+    Whether `v` can be an item of a bare list, which nft requires to be a
+    constant of a bitmask type (expr_evaluate_list). Text would load some
+    values that JSON rejects there: `*`, a `@name` reference, a constant
+    word, and a boolean. It reads a negative integer, a symbol in text, as
+    other flags than JSON does.
+  */
+  isFlagConstant =
+    v:
+    let
+      parts = if builtins.isList v then v else operandsOf v;
+    in
+    (builtins.isString v && v != "*" && !(lib.hasPrefix "@" v) && !(isConstantWord v))
+    || (builtins.isInt v && v >= 0)
+    || (parts != [ ] && lib.all isFlagConstant parts);
+
+  # The `ct event` flags that are keywords in nft's text: bare, `mark` is the
+  # packet mark, and the others fail to parse. Quoted, each is the flag.
+  keywordFlags = [
+    "helper"
+    "mark"
+    "secmark"
+  ];
+
+  /*
+    A value of a bitmask type. A bare list in it is one value, its items
+    combined with `|`: commas would split a set element, and bind looser
+    than an operation around the list.
+
+    `lists` says where nft's JSON parser takes a bare list in `v`, which
+    depends on the position (json_parse_expr):
+    - `"value"`: as `v` itself, or as the second of two operands;
+    - `"operand"`: only as the second of two operands;
+    - `"none"`: nowhere. Every other operand is a primary expression, and so
+      is all that is nested in it. A shift count is a number, for which nft
+      rejects a list.
+  */
+  renderBitmaskIn =
+    lists: field: ctx: v:
+    if builtins.isList v then
+      if lists != "value" || !(isFlagConstant v) then
+        refuseList field v
+      else if builtins.length v == 1 then
+        renderBitmaskIn lists field ctx (builtins.head v)
+      else
+        renderOperationOf { renderOperand = renderBitmaskIn lists field; } "|" ctx v
+    else if operandsOf v != [ ] then
+      let
+        op = lib.head (lib.attrNames v);
+        isShift = op == "<<" || op == ">>";
+      in
+      renderOperationOf {
+        renderOperand = renderBitmaskIn "none" field;
+        renderSecondOfTwo = renderBitmaskIn (if lists == "none" || isShift then "none" else "value") field;
+      } op ctx (operandsOf v)
+    else if builtins.elem v keywordFlags then
+      primitives.quoteString field v
+    else
+      renderExpression ctx v;
+
+  # ---- quoted values ----------------------------------------------------
+
   # A quoter that leaves the constant words bare, where nft's text reads
   # them as the numbers that JSON loads.
   exceptConstantWords =
@@ -161,18 +257,6 @@ let
   };
 
   quoterOf = quote: if quote == null then null else quoters.${quote};
-
-  # The operands of a binary operation, or none for any other value.
-  operandsOf =
-    v:
-    let
-      tags = if builtins.isAttrs v then builtins.attrNames v else [ ];
-      tag = builtins.head tags;
-    in
-    if builtins.length tags == 1 && binopPrec ? ${tag} && builtins.isList v.${tag} then
-      v.${tag}
-    else
-      [ ];
 
   /*
     How the string values of expression `e` are quoted: a quoter, or null
@@ -191,6 +275,10 @@ let
     else
       quoterOf (quoteOf e);
 
+  # Whether expression `e` has a `TYPE_BITMASK` datatype, including an
+  # operation on one (such as `tcp flags & …`).
+  isBitmaskExpression = e: isBitmaskKey e || lib.any isBitmaskExpression (operandsOf e);
+
   isConcat =
     v: builtins.isAttrs v && builtins.attrNames v == [ "concat" ] && builtins.isList v.concat;
 
@@ -199,38 +287,53 @@ let
   isPrefix =
     v: builtins.isAttrs v && builtins.attrNames v == [ "prefix" ] && builtins.isAttrs v.prefix;
 
+  plainComponent = {
+    quote = null;
+    bitmask = false;
+  };
+
+  componentOfExpression = e: {
+    quote = quoterOfExpression e;
+    bitmask = isBitmaskExpression e;
+  };
+
+  componentOfDatatype = t: {
+    quote = quoterOf (quoteOfDatatype t);
+    bitmask = isBitmaskDatatype t;
+  };
+
   /*
     A slot is a position that holds values of a known key: `field` names
-    it in a Refusal, and `shape` has one entry per concatenation
-    component: how that component's strings are quoted (see
-    `quoterOfExpression`), or null. The renderer quotes those components
-    and renders the others as expressions.
+    it in a Refusal, and `shape` has one `{ quote; bitmask; }` entry per
+    concatenation component: how that component's strings are quoted (see
+    `quoterOfExpression`), or null, and whether its type is a bitmask.
+    `lists`, by default `"value"`, says where a bitmask component takes a
+    bare list (see `renderBitmaskIn`).
   */
   slotOf = field: shape: { inherit field shape; };
 
   # A slot the renderer knows nothing about: every value is an expression,
   # and a string must be one nft's lexer reads as written, since the
   # renderer can't quote it for a type it doesn't know.
-  unidentifiedSlot = field: slotOf field [ null ] // { identified = false; };
+  unidentifiedSlot = field: slotOf field [ plainComponent ] // { identified = false; };
 
   plainSlot = unidentifiedSlot "expression";
 
   # The slot of the values an expression is compared with or keyed by.
   slotOfExpression =
     field: e:
-    slotOf field (if isConcat e then map quoterOfExpression e.concat else [ (quoterOfExpression e) ]);
+    slotOf field (
+      if isConcat e then map componentOfExpression e.concat else [ (componentOfExpression e) ]
+    );
 
   # The slot of the values of a set or map datatype: a type name, a list
   # of them for a concatenation, or `{ typeof = <expression>; }`.
   slotOfDatatype =
     field: dt:
-    let
-      quoterOfType = t: quoterOf (quoteOfDatatype t);
-    in
     if builtins.isString dt then
-      slotOf field [ (quoterOfType dt) ]
+      slotOf field [ (componentOfDatatype dt) ]
     else if builtins.isList dt then
-      slotOf field (map quoterOfType dt)
+      slotOf field (map componentOfDatatype dt)
     else if builtins.isAttrs dt && dt ? typeof then
       slotOfExpression field dt.typeof
     else
@@ -241,6 +344,8 @@ let
     operation too: `"010"/8`, `"010"-"020"`, `"010" | "020"`. JSON reads a
     leading `@` as a set reference and the string `*` as the catch-all
     element; both keep their bare spelling, which means the same in text.
+    No key or datatype with a `quote` is a bitmask, so a bare list is
+    refused.
   */
   renderQuotedComponent =
     quote: field: ctx: v:
@@ -255,12 +360,14 @@ let
     else if isPrefix v then
       renderPrefixOf (renderPart (resetPrec ctx)) v.prefix
     else if operandsOf v != [ ] then
-      renderOperationOf renderOperand (lib.head (lib.attrNames v)) ctx (operandsOf v)
+      renderOperationOf { inherit renderOperand; } (lib.head (lib.attrNames v)) ctx (operandsOf v)
+    else if builtins.isList v then
+      refuseList field v
     else
       renderExpression ctx v;
 
   # The literal strings of a value: itself, or the parts of a
-  # concatenation, range, prefix, or operation.
+  # concatenation, range, prefix, operation, or bare list.
   literalStrings =
     v:
     if isConcat v then
@@ -271,6 +378,8 @@ let
       literalStrings (v.prefix.addr or null)
     else if operandsOf v != [ ] then
       lib.concatMap literalStrings (operandsOf v)
+    else if builtins.isList v then
+      lib.concatMap literalStrings v
     else
       lib.optional (builtins.isString v) v;
 
@@ -279,10 +388,11 @@ let
     `@name` reference, would load as a prefix, and one such as `1000-2000`
     as a range, so each is refused. In an unidentified slot, so is a string
     nft's lexer reads as something else; a `@name` reference takes the
-    checks of its writer instead.
+    checks of its writer instead. `bitmask` says whether the value's type
+    is a bitmask, the only one that takes a bare list.
   */
   renderUnquotedIn =
-    slot: ctx: v:
+    slot: bitmask: ctx: v:
     let
       misreadString = lib.findFirst (s: !(lib.hasPrefix "@" s || nftSafeScalar.isSymbol s)) null (
         literalStrings v
@@ -292,33 +402,37 @@ let
       primitives.refuseBarePrefix slot.field v
     else if isRangeString v then
       primitives.refuseBareRange slot.field v
-    else if (slot.identified or true) || misreadString == null then
-      renderExpression ctx v
+    else if !(slot.identified or true) && misreadString != null then
+      primitives.refuseUnidentified slot.field misreadString
+    else if bitmask then
+      renderBitmaskIn (slot.lists or "value") slot.field ctx v
+    else if builtins.isList v then
+      refuseList slot.field v
     else
-      primitives.refuseUnidentified slot.field misreadString;
+      renderExpression ctx v;
+
+  # A value of the one `component` of a slot's shape.
+  renderComponentIn =
+    slot: component: ctx: v:
+    if component.quote != null then
+      renderQuotedComponent component.quote slot.field ctx v
+    else
+      renderUnquotedIn slot component.bitmask ctx v;
 
   # One value of `slot`.
   renderValueIn =
     slot: ctx: v:
     let
-      inherit (slot) field shape;
+      inherit (slot) shape;
     in
-    if lib.all (quote: quote == null) shape then
-      renderUnquotedIn slot ctx v
-    else if builtins.length shape == 1 then
-      renderQuotedComponent (builtins.head shape) field ctx v
+    if builtins.length shape == 1 then
+      renderComponentIn slot (builtins.head shape) ctx v
     else if isConcat v && builtins.length v.concat == builtins.length shape then
       lib.concatStringsSep " . " (
-        lib.zipListsWith (
-          quote: x:
-          if quote != null then
-            renderQuotedComponent quote field (resetPrec ctx) x
-          else
-            renderUnquotedIn slot (resetPrec ctx) x
-        ) shape v.concat
+        lib.zipListsWith (component: x: renderComponentIn slot component (resetPrec ctx) x) shape v.concat
       )
     else
-      renderUnquotedIn slot ctx v;
+      renderUnquotedIn slot false ctx v;
 
   # ---- per-tag renderers ------------------------------------------------
 
@@ -376,6 +490,28 @@ let
       renderSetIn slot plainSlot ctx v.set
     else
       renderValueIn slot ctx v;
+
+  /*
+    The right side of a match. Text has a list expression in this position
+    only, `syn, ack`, which nft evaluates as it does JSON's, so a list of
+    values that nft rejects in JSON fails in text too. One item has no
+    comma to make it a list, and text loads some items that JSON rejects
+    (see `isFlagConstant`): `renderRightOf` renders or refuses those. A
+    nested list is flattened, which combines the same flags.
+  */
+  renderMatchRight =
+    left: ctx: right:
+    let
+      slot = slotOfExpression "match right" left;
+      items = lib.flatten right;
+      bitmask = lib.any (component: component.bitmask) slot.shape;
+    in
+    if
+      builtins.isList right && builtins.length items > 1 && (!bitmask || lib.all isFlagConstant items)
+    then
+      lib.concatMapStringsSep ", " (renderValueIn slot (resetPrec ctx)) items
+    else
+      renderRightOf "match right" left ctx right;
 
   # In-expression map lookup: <key> map <data>. Used as an RHS expression
   # like `tcp dport map @port_forward`. The named-map definition lives in
@@ -680,11 +816,17 @@ let
   renderBinop =
     op: ctx: xs:
     let
-      quoter = quoterOfExpression { ${op} = xs; };
-      renderOperand =
-        if quoter == null then renderExpression else renderQuotedComponent quoter "expression";
+      expr = {
+        ${op} = xs;
+      };
+      quoter = quoterOfExpression expr;
     in
-    renderOperationOf renderOperand op ctx xs;
+    if quoter != null then
+      renderOperationOf { renderOperand = renderQuotedComponent quoter "expression"; } op ctx xs
+    else if isBitmaskExpression expr then
+      renderBitmaskIn "operand" "expression" ctx expr
+    else
+      renderOperationOf { renderOperand = renderExpression; } op ctx xs;
 
   # ---- dispatch table --------------------------------------------------
 
@@ -726,12 +868,13 @@ let
   };
 
   # Single set element, a value of `keySlot`, or a 2-tuple list [k, v], the
-  # map element `<k> : <v>` with v of `dataSlot`.
+  # map element `<k> : <v>` with v of `dataSlot`. nft's JSON parser takes a
+  # bare list for the key, but in the data only as an operand.
   renderSetElementIn =
     keySlot: dataSlot: ctx: v:
     if builtins.isList v && builtins.length v == 2 then
       "${renderElementKeyIn keySlot ctx (builtins.elemAt v 0)} : ${
-        renderValueIn dataSlot ctx (builtins.elemAt v 1)
+        renderValueIn (dataSlot // { lists = "operand"; }) ctx (builtins.elemAt v 1)
       }"
     else
       renderElementKeyIn keySlot ctx v;
@@ -771,11 +914,7 @@ let
         else
           taggedRenderers.${tag} ctx body
     else if builtins.isList v then
-      # A bare list at expression position — rare. Render comma-joined; the
-      # specific cases that actually use this (set elements, range pairs,
-      # concat children) are dispatched by their parent renderers above
-      # before reaching this branch.
-      lib.concatMapStringsSep ", " (renderExpression (resetPrec ctx)) v
+      refuseList "expression" v
     else
       renderScalar v;
 in
@@ -789,6 +928,7 @@ in
     renderExpression
     renderGoto
     renderJump
+    renderMatchRight
     renderRightOf
     renderSetElementIn
     renderVerdict

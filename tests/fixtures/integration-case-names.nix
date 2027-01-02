@@ -11,6 +11,7 @@
   "binop-precedence"
   "chain-object-references"
   "chain-with-rules"
+  "combined-flag-lists"
   "conntrack-statements"
   "create-supported-kinds"
   "ct-count-objects"

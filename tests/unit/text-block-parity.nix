@@ -638,6 +638,72 @@ in
       }
     '';
   };
+
+  testCombinedFlagListsCompact = {
+    expr = toTextBlock (
+      dsl.table "inet" "fw" {
+        sets.scans = {
+          type = "tcp_flag";
+          flags = [ "timeout" ];
+          elements = [
+            [
+              "fin"
+              "psh"
+              "urg"
+            ]
+            (dsl.expr.elem {
+              val = [
+                "fin"
+                "syn"
+              ];
+              timeout = 60;
+              comment = "scan";
+            })
+            (dsl.expr.bitOr "rst" [
+              "ack"
+              "urg"
+            ])
+          ];
+        };
+        chains.input.rules = [
+          [
+            (dsl.inSet dsl.fields.tcp.flags [
+              [
+                "fin"
+                "psh"
+                "urg"
+              ]
+              (dsl.expr.elem {
+                val = [
+                  "fin"
+                  "syn"
+                ];
+                comment = "scan";
+              })
+              (dsl.expr.bitOr "rst" [
+                "ack"
+                "urg"
+              ])
+            ])
+            dsl.drop
+          ]
+        ];
+      }
+    );
+    expected = "chain input { tcp flags == { fin | psh | urg, fin | syn comment \"scan\", rst | (ack | urg) } drop; }\nset scans { type tcp_flag; flags timeout; elements = { fin | psh | urg, fin | syn timeout 60s comment \"scan\", rst | (ack | urg) }; }\n";
+  };
+
+  testEmptyFlagListRefusedBlock = {
+    expr = toTextBlock (
+      dsl.table "inet" "fw" {
+        sets.scans = {
+          type = "tcp_flag";
+          elements = [ [ ] ];
+        };
+      }
+    );
+    expectedError.msg = helpers.refusals.noTextSpelling "set element";
+  };
 }
 # A kind's wrongly shaped named objects name the table and the kind's key
 # in block form too, for every kind a table tree holds.

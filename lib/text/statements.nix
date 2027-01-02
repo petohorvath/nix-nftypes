@@ -29,6 +29,7 @@ let
     renderExpression
     renderGoto
     renderJump
+    renderMatchRight
     renderRightOf
     renderVerdict
     ;
@@ -175,7 +176,7 @@ let
   # form is JSON `in` (an any-bit test on a bitmask), so JSON `==` must
   # write its operator to stay an exact match. Every other op emits too.
   # Strings on the right are quoted as the left side's key needs
-  # (`renderRightOf`).
+  # (`renderMatchRight`).
   renderMatch =
     ctx:
     {
@@ -185,7 +186,7 @@ let
     }:
     let
       lhs = renderStatementHead "match left" ctx left;
-      rhs = renderRightOf "match right" left (resetPrec ctx) right;
+      rhs = renderMatchRight left (resetPrec ctx) right;
     in
     if op == "in" then "${lhs} ${rhs}" else "${lhs} ${renderMatchOperator op} ${rhs}";
 
