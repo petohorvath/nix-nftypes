@@ -2578,6 +2578,11 @@ in
         offset = 2;
       }
       {
+        name = "rt0";
+        field = "addr[2]";
+        offset = -1;
+      }
+      {
         name = "srh";
         field = "sid[1]";
         offset = 1;
@@ -2590,6 +2595,7 @@ in
       "add rule ip6 t c rt0 addr[2] == ::1\n"
       "add rule ip6 t c rt0 addr[1] == ::1\n"
       "add rule ip6 t c rt0 addr[2] == ::1\n"
+      "add rule ip6 t c rt0 addr[1] == ::1\n"
       "add rule ip6 t c srh sid[1] == ::1\n"
     ];
   };
@@ -2620,13 +2626,30 @@ in
     };
     expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
   };
+  # Neither sum fits Nix's integers.
+  testExthdrOffsetPastIntegers = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "addr[1]";
+      offset = 9223372036854775807;
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+  };
+  testExthdrOffsetStringPastIntegers = {
+    expr = exthdrText {
+      name = "rt0";
+      field = "addr[1]";
+      offset = "99999999999999999999";
+    };
+    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+  };
   testExthdrOffsetOfUnknownField = {
     expr = exthdrText {
       name = "rt0";
       field = "addr[257]";
       offset = 0;
     };
-    expectedError.msg = helpers.refusals.noTextSpelling "exthdr offset";
+    expectedError.msg = helpers.refusals.unknownWord "exthdr field";
   };
   testExthdrOffsetThatIsNoInteger = {
     expr = exthdrText {

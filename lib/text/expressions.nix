@@ -711,21 +711,25 @@ let
     "addr[2]"
   ];
 
-  /*
-    The field of an rt0 header with an `offset`, which nft's JSON parser
-    adds to the field's index. Text spells only the addresses, and both
-    parsers wrap an index past 255, so any other sum is refused.
-  */
+  # The field of an rt0 header with an `offset`, which nft's JSON parser
+  # adds to the field's index. Text spells only the addresses. Comparing
+  # offsets as strings keeps a huge one from overflowing Nix's integers.
   renderRt0FieldAt =
     offset: field:
     let
       index = lib.lists.findFirstIndex (known: known == field) null rt0Fields;
-      offsetIndex = index + lib.toInt (safeInteger "exthdr offset" offset);
+      offsetString = safeInteger "exthdr offset" offset;
+      reached = lib.findFirst (target: toString (target - index) == offsetString) null [
+        1
+        2
+      ];
     in
-    if index != null && (offsetIndex == 1 || offsetIndex == 2) then
-      builtins.elemAt rt0Fields offsetIndex
+    if index == null then
+      primitives.refuseUnknownWord "exthdr field" field
+    else if reached == null then
+      primitives.refuseNoTextSpelling "exthdr offset" "nft's text spells only `addr[1]` and `addr[2]` of rt0, and the offset counts from the field through `reserved`, `addr[1]`, and `addr[2]`."
     else
-      primitives.refuseNoTextSpelling "exthdr offset" "nft's text spells only `addr[1]` and `addr[2]` of rt0, and the offset counts from the field through `reserved`, `addr[1]`, and `addr[2]`.";
+      builtins.elemAt rt0Fields reached;
 
   # nft's extension headers (src/exthdr.c).
   exthdrNames = exthdrExistenceNames ++ [

@@ -1368,12 +1368,9 @@ in
       inspect = "nft list chain inet t c";
       misbehaviour = "table inet t {\n\tchain c {\n\t\tip version 0 ip hdrlength 6\n\t}\n}\n";
     }
-    /*
-      nft's JSON parser reads an extension header's `offset` only for a
-      field of rt0, so these matches load as if they had none. The schema
-      takes an `offset` only there. nft lists rt0's fields by the names of
-      srh's, which lie at the same offsets.
-    */
+    # nft's JSON parser reads an extension header's `offset` only for a
+    # field of rt0, so these matches load as if they had none. The schema
+    # takes an `offset` only there.
     {
       name = "exthdr-offset-ignored";
       knownDifference = "docs/spec-coverage.md";

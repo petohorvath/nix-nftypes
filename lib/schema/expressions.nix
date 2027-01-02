@@ -204,7 +204,7 @@ let
           offset = mkOption {
             type = types.nullOr types.ints.unsigned;
             default = null;
-            description = "number added to the index of an rt0 field, as 1 from addr[1] to addr[2]; only for rt0";
+            description = "number added to an rt0 field's index";
           };
         };
         invariant =
