@@ -83,6 +83,7 @@ lib.listToAttrs (
       "ordered-meta-hour-wraps-at-utc-midnight"
       "payload-l4proto-loads-header-field"
       "reset-before-another-command-resets-nothing"
+      "reset-plural-before-another-command-resets-nothing"
       "reset-runs-only-the-last"
       "secpath-mark-value-loads-as-selector-in-text"
       "set-comment-ignored-on-json"

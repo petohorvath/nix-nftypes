@@ -1193,6 +1193,103 @@ in
       '';
     })
     /*
+      The plural `reset` forms, which only a raw command reaches, behave
+      the same.
+      The subject's resets drop in one batch, each followed by another
+      command, and the first listing shows the state unchanged. Each then
+      runs in a batch of its own, and the second listing shows it reset.
+    */
+    {
+      name = "reset-plural-before-another-command-resets-nothing";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables = [
+        { add.table = table; }
+        {
+          add.counter = {
+            family = "inet";
+            table = "t";
+            name = "n";
+            packets = 1;
+            bytes = 2;
+          };
+        }
+        {
+          add.quota = {
+            family = "inet";
+            table = "t";
+            name = "q";
+            bytes = 100;
+            used = 50;
+            inv = true;
+          };
+        }
+        {
+          add.chain = {
+            family = "inet";
+            table = "t";
+            name = "c";
+          };
+        }
+        {
+          add.rule = {
+            family = "inet";
+            table = "t";
+            chain = "c";
+            expr = [
+              {
+                counter = {
+                  packets = 3;
+                  bytes = 4;
+                };
+              }
+            ];
+          };
+        }
+      ];
+      subject.nftables =
+        map
+          (kind: {
+            reset.${kind} = {
+              family = "inet";
+              table = "t";
+            };
+          })
+          [
+            "counters"
+            "quotas"
+            "rules"
+          ]
+        ++ [
+          {
+            add.table = {
+              family = "inet";
+              name = "x";
+            };
+          }
+        ];
+      inspect = ''
+        state() {
+          nft -j list table inet t | jq -c '[
+            .nftables[]
+            | (.counter // empty | .packets),
+              (.quota // empty | .used),
+              (.rule // empty | .expr[0].counter.packets)
+          ]'
+        }
+        nft -j -f "$subject" >/dev/null
+        state
+        jq -c '.nftables[] | select(.reset) | { nftables: [ . ] }' "$subject" \
+          | while read -r batch; do
+              printf '%s' "$batch" | nft -j -f - >/dev/null
+            done
+        state
+      '';
+      misbehaviour = ''
+        [1,50,3]
+        [0,0,0]
+      '';
+    }
+    /*
       nft loads one of two lifetimes of an element without an error: a set
       with auto-merge keeps the first element, so here the timeout is lost.
       In another set or a map the kernel decides. `dsl.ruleset` throws when

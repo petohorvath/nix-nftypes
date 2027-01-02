@@ -237,8 +237,11 @@ map reset fails with `No such file or directory` instead. A `reset` of an
 element runs anywhere. `types.ruleset` rejects a ruleset with a reset of a
 counter, quota, set, map, or rule before its last entry, which is stricter
 than the parser (ADR 0010). Give each such reset a ruleset of its own, or put
-it last. The `reset-runs-only-the-last` and
-`reset-before-another-command-resets-nothing` cases of
+it last. nft drops the plural `reset` forms `counters`, `quotas`, and `rules`
+the same way. The schema does not model them, and `dsl.ruleset` throws
+for a raw one before another command. The `reset-runs-only-the-last`,
+`reset-before-another-command-resets-nothing`, and
+`reset-plural-before-another-command-resets-nothing` cases of
 `integration-nft-misbehaviour` assert that nft still drops such a reset.
 
 #### `in` matches that are no flag test

@@ -240,7 +240,7 @@ Validate raw user configuration explicitly with
 ## Intentional limits
 
 - Plural `list`/`reset` command-selector forms are not modelled by either schema
-  or DSL.
+  or DSL. `dsl.ruleset` checks only the order of a raw plural `reset`.
 - Text rendering may impose stricter token and quoting rules than JSON.
 - A raw attrset remains the escape hatch for parser-valid shapes outside the
   model.
