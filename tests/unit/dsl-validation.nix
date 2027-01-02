@@ -3293,8 +3293,8 @@ in
     expectedError.msg = "nix-nftypes: dsl\\.ruleset: .*reset.*last command";
   };
 
-  # A raw attrset reaches nft's plural kinds, which the schema leaves out.
-  # nft drops them as it drops the singular ones.
+  # A raw attrset reaches the plural `reset` forms, which the schema leaves
+  # out. nft drops them as it drops the singular ones.
   testRulesetRawPluralResetOrder =
     let
       scope = {
@@ -3351,7 +3351,7 @@ in
         { flush.ruleset = null; }
       ]
     );
-    expectedError.msg = "nix-nftypes: dsl\\.ruleset: .*reset.*`counters`.*last command";
+    expectedError.msg = "nix-nftypes: dsl\\.ruleset: .*`reset\\.counters`, `reset\\.quotas`, or `reset\\.rules`, must be the last command";
   };
 
   testRulesetAcceptsResetLast = {

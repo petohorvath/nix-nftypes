@@ -37,8 +37,8 @@ let
     In one batch, nft (1.1.6 and 1.1.7, JSON and text) runs a reset of a
     counter, quota, set, map, or rule only as the batch's last command:
     followed by any other command, it resets nothing and nft still exits
-    0. The same holds for its plural kinds `counters`, `quotas`, and
-    `rules`, which the schema does not model but a raw command in
+    0. The same holds for the plural `reset` forms `counters`, `quotas`,
+    and `rules`, which the schema does not model but a raw command in
     `dsl.ruleset` can hold. A reset of an element runs anywhere.
     `types.ruleset` and `dsl.ruleset` both apply this rule.
   */
@@ -51,20 +51,24 @@ let
         "map"
         "rule"
       ];
-      lastOnlyPluralKinds = [
+      lastOnlyPluralForms = [
         "counters"
         "quotas"
         "rules"
       ];
+      proseList = names: "${lib.concatStringsSep ", " (lib.init names)}, or ${lib.last names}";
       isLastOnlyReset =
         entry:
         builtins.isAttrs entry
         && builtins.isAttrs (entry.reset or null)
-        && lib.any (kind: entry.reset ? ${kind}) (lastOnlyKinds ++ lastOnlyPluralKinds);
+        && lib.any (kind: entry.reset ? ${kind}) (lastOnlyKinds ++ lastOnlyPluralForms);
     in
     {
-      # The kinds in prose, "counter, …, or rule", for messages.
-      kindsText = "${lib.concatStringsSep ", " (lib.init lastOnlyKinds)}, or ${lib.last lastOnlyKinds}";
+      # The kinds the schema models, "counter, …, or rule", for messages.
+      kindsText = proseList lastOnlyKinds;
+
+      # The raw-only plural forms, "`reset.counters`, …, or `reset.rules`".
+      pluralFormsText = proseList (map (form: "`reset.${form}`") lastOnlyPluralForms);
 
       # Whether each such reset in the command list `entries` is its last.
       isRunAsWritten = entries: entries == [ ] || !(lib.any isLastOnlyReset (lib.init entries));

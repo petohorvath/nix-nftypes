@@ -117,10 +117,10 @@ in
     `{ nftables = [ commands ]; }` and throws for a non-list `children` or
     any other child.
 
-    It also throws when a reset of a counter, quota, set, map, or rule is
-    not the last command, built or raw, a raw plural reset such as
-    `reset.counters` included: nft runs one only there, and anywhere else
-    resets nothing yet still exits 0.
+    It also throws when a reset of a counter, quota, set, map, or rule,
+    built or raw, is not the last command. The same holds for a raw
+    `reset.counters`, `reset.quotas`, or `reset.rules`. nft runs such a
+    reset only there; anywhere else it resets nothing yet still exits 0.
   */
   ruleset =
     children:
@@ -136,6 +136,6 @@ in
         if resetOrder.isRunAsWritten commands then
           commands
         else
-          fail "a reset of a ${resetOrder.kindsText}, or of several, such as `counters`, must be the last command; nft resets nothing for one placed earlier";
+          fail "a reset of a ${resetOrder.kindsText}, or a raw ${resetOrder.pluralFormsText}, must be the last command; nft resets nothing for one placed earlier";
     };
 }

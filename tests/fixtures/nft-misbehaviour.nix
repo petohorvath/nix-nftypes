@@ -1193,44 +1193,8 @@ in
       '';
     })
     /*
-      nft loads one of two lifetimes of an element without an error: a set
-      with auto-merge keeps the first element, so here the timeout is lost.
-      In another set or a map the kernel decides. `dsl.ruleset` throws when
-      two Table trees give an element both.
-    */
-    {
-      name = "element-with-two-lifetimes-keeps-one";
-      knownDifference = "docs/api.md";
-      ruleset.nftables = [
-        { add.table = table; }
-        {
-          add.set = {
-            family = "inet";
-            table = "t";
-            name = "s";
-            type = "ipv4_addr";
-            flags = [
-              "interval"
-              "timeout"
-            ];
-            auto-merge = true;
-            elem = [
-              "10.0.0.1"
-              {
-                elem = {
-                  val = "10.0.0.1";
-                  timeout = 60;
-                };
-              }
-            ];
-          };
-        }
-      ];
-      inspect = "nft list set inet t s";
-      misbehaviour = "table inet t {\n\tset s {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\tauto-merge\n\t\telements = { 10.0.0.1 }\n\t}\n}\n";
-    }
-    /*
-      The plural kinds, which only a raw command reaches, behave the same.
+      The plural `reset` forms, which only a raw command reaches, behave
+      the same.
       The subject's resets drop in one batch, each followed by another
       command, and the first listing shows the state unchanged. Each then
       runs in a batch of its own, and the second listing shows it reset.
@@ -1324,6 +1288,43 @@ in
         [1,50,3]
         [0,0,0]
       '';
+    }
+    /*
+      nft loads one of two lifetimes of an element without an error: a set
+      with auto-merge keeps the first element, so here the timeout is lost.
+      In another set or a map the kernel decides. `dsl.ruleset` throws when
+      two Table trees give an element both.
+    */
+    {
+      name = "element-with-two-lifetimes-keeps-one";
+      knownDifference = "docs/api.md";
+      ruleset.nftables = [
+        { add.table = table; }
+        {
+          add.set = {
+            family = "inet";
+            table = "t";
+            name = "s";
+            type = "ipv4_addr";
+            flags = [
+              "interval"
+              "timeout"
+            ];
+            auto-merge = true;
+            elem = [
+              "10.0.0.1"
+              {
+                elem = {
+                  val = "10.0.0.1";
+                  timeout = 60;
+                };
+              }
+            ];
+          };
+        }
+      ];
+      inspect = "nft list set inet t s";
+      misbehaviour = "table inet t {\n\tset s {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\tauto-merge\n\t\telements = { 10.0.0.1 }\n\t}\n}\n";
     }
     /*
       The payload parser looks a field up among all of a protocol's
