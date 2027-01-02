@@ -16,7 +16,8 @@
                   Higher number = tighter binding. 0 means "top level, no
                   parens needed".
     family      — the family of the rule whose statements are rendering,
-                  or null outside a rule. NAT checks it against its own.
+                  or null outside a rule. NAT checks it against its own,
+                  and dup sends to an interface in a netdev table.
 */
 { lib }:
 

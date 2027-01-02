@@ -360,7 +360,8 @@ as exactly the JSON string. Bare, `010` loaded as `8`, `a|b` as `c`, and
 - the right side of a match, vmap, or map lookup on an interface name
   (`meta iifname`, `oifname`, `sdifname`, `ibrname`, `obrname`, their aliases
   `ibriport` and `obriport`, and fib `oifname`);
-- chain and flowtable devices, and the device of a `dup` or `fwd` statement.
+- chain and flowtable devices, the device of a `dup` or `fwd` statement, and the
+  `addr` of a `dup` in a `netdev` table, where it names an interface.
 
 Text also quotes the strings of every other expression whose value nft's lexer
 would misread, in a match, vmap, or map lookup on the expression, and in the

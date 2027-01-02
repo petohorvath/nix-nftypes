@@ -54,6 +54,7 @@
   "mixed-chain-set-counter"
   "nat-address-types"
   "nat-ipv6-targets"
+  "netdev-dup"
   "object-maps"
   "object-references"
   "object-spellings"

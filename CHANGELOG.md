@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Text quotes a map or vmap key given as an `elem` with a comment or timeout, as it quotes a bare key, interface names included. It refused such a key, or wrote it bare.
 - Text renders `meta time` strings with a space, such as `"2024-06-01 10:00"`, and `ct helper` and link kind strings with one. It refused them. A time such as `"2024-06-01"` or `"10:00:30"` and the link kind `"bridge"` rendered as text that nft rejects.
 - Text writes the address that JSON loads for an `rt0` extension header with an `offset`, which nft adds to the field's index: `rt0 addr[2]` for `addr[1]` with `offset = 1`. It dropped the `offset` and wrote `rt0 addr[1]`, so the rule matched another address. Text refuses an `offset` that leads to no `rt0` address.
+- Text quotes the `addr` of a `dup` in a `netdev` table, where it names an interface, as in `dup to "eth1"`. It wrote the name bare, so `010` and `0x10` duplicated packets to the interfaces with index 8 and 16, and it refused names such as `a|b`. It now refuses a string that is no interface name there.
 
 ### Security
 

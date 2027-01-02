@@ -13,8 +13,9 @@
   set and map elements whose type or typeof key is an interface name,
   the interface-name parts of concatenations, the right side of a match,
   vmap, or map lookup on an interface name, chain and flowtable devices,
-  and dup and fwd devices. Bare, `010` loaded as `8`, `a|b` as `c`, and
-  `$lan` took a host `define`; quoted, each loads the JSON string.
+  dup and fwd devices, and the destination of a dup in a netdev table.
+  Bare, `010` loaded as `8`, `a|b` as `c`, and `$lan` took a host
+  `define`; quoted, each loads the JSON string.
 
   One predicate (lib/nft-safe-ifname.nix) holds the quoted-string rules
   and the kernel's own name rules. The schema's `types.ifname` (chain and
@@ -25,7 +26,12 @@
   string that nft's lexer would read as something else.
 */
 let
-  inherit (nftlib) toJson toText toTextPretty;
+  inherit (nftlib)
+    dsl
+    toJson
+    toText
+    toTextPretty
+    ;
 
   inherit (internal) expressionKeys nftSafeIfname;
   inherit (helpers) refusals;
@@ -82,11 +88,11 @@ let
   # ----- Surfaces ----------------------------------------------------------
 
   # Raw ruleset builders, which bypass the schema, each taking one name.
-  rawRule = expr: {
+  rawRuleIn = family: expr: {
     nftables = [
       {
         add.rule = {
-          family = "inet";
+          inherit family;
           table = "t";
           chain = "c";
           inherit expr;
@@ -94,6 +100,8 @@ let
       }
     ];
   };
+
+  rawRule = rawRuleIn "inet";
 
   rawMatchRule =
     metaKey: rightVal:
@@ -206,6 +214,11 @@ let
           }
         ];
       field = "dup device";
+    };
+    # A netdev table's dup sends to an interface, which `addr` names.
+    netdevDupAddr = {
+      build = addr: rawRuleIn "netdev" [ { dup = { inherit addr; }; } ];
+      field = "dup addr";
     };
     fwdDev = {
       build = dev: rawRule [ { fwd.dev = dev; } ];
@@ -434,6 +447,29 @@ let
         }
       ]);
       expected = "add rule inet t c meta mark set meta iifname map { \"$lan\" : 3 }\n";
+    };
+  };
+
+  dupAddrTests = {
+    testNetdevDupKeepsIndexBare = {
+      expr = toText (rawRuleIn "netdev" [ { dup.addr = 10; } ]);
+      expected = "add rule netdev t c dup to 10\n";
+    };
+
+    # Outside netdev, `addr` is an address, which nft's text takes bare.
+    testIpDupKeepsAddressBare = {
+      expr = toText (rawRuleIn "ip" [ { dup.addr = "192.0.2.1"; } ]);
+      expected = "add rule ip t c dup to 192.0.2.1\n";
+    };
+
+    # Block form writes no family, but its rules still have one.
+    testBlockQuotesNetdevDupAddr = {
+      expr = lib.hasInfix ''dup to "010"'' (
+        nftlib.toTextBlock (
+          dsl.table "netdev" "t" { chains.c.rules = [ [ (dsl.dup { addr = "010"; }) ] ]; }
+        )
+      );
+      expected = true;
     };
   };
 
@@ -772,6 +808,7 @@ predicateTests
 // textQuotingTests
 // textRefusalTests
 // matchTests
+// dupAddrTests
 // quotingTests
 // unidentifiedTests
 // jsonTests

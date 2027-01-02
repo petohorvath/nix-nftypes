@@ -2762,6 +2762,31 @@ rec {
         })
       ];
     }
+    # In a netdev table, dup sends to an interface. Bare, text read `010`
+    # as the index 8 and `0x10` as 16.
+    {
+      name = "netdev-dup";
+      interfaces = [
+        "eth0"
+        "010"
+        "0x10"
+      ];
+      children = [
+        (dsl.table "netdev" "t" {
+          chains.ingress = {
+            type = "filter";
+            hook = "ingress";
+            prio = 0;
+            dev = "eth0";
+            rules = map (addr: [ (dsl.dup { inherit addr; }) ]) [
+              "eth0"
+              "010"
+              "0x10"
+            ];
+          };
+        })
+      ];
+    }
 
     # -- statement reach (#50) -------------------------------------------
     # Each verdict statement, in a rule of its own.

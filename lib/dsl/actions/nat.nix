@@ -59,8 +59,9 @@
     Duplicate the packet to another destination.
 
     `dup { addr; dev?; }` takes the destination address `addr` and the
-    optional output device `dev`. Returns a dup statement, and throws when
-    the body doesn't validate.
+    optional output device `dev`. In a netdev table, `addr` is the name of
+    the interface to send to, and nft takes no `dev`. Returns a dup
+    statement, and throws when the body doesn't validate.
   */
   dup = statement.fromFields { name = "dup"; };
 

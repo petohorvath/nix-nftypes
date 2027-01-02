@@ -280,14 +280,17 @@ let
       "fwd ${safeToken "fwd family" family} to ${renderInnerExpression ctx addr}"
       + " device ${renderDevice "fwd device" ctx dev}";
 
-  # dup: `dup to <addr> [device <dev>]`.
+  # dup: `dup to <addr> [device <dev>]`. In a netdev table, nft reads the
+  # destination as an interface (evaluate.c stmt_evaluate_dup).
   renderDup =
     ctx:
     {
       addr,
       dev ? null,
     }:
-    "dup to ${renderInnerExpression ctx addr}"
+    "dup to ${
+      if ctx.family == "netdev" then renderDevice "dup addr" ctx addr else renderInnerExpression ctx addr
+    }"
     + optionalString (dev != null) " device ${renderDevice "dup device" ctx dev}";
 
   /*
