@@ -624,7 +624,7 @@ let
       options = {
         addr = mkOption {
           type = expr;
-          description = "duplicate to address";
+          description = "destination address, or the interface name in a netdev table";
         };
         dev = mkOption {
           type = types.nullOr expr;
