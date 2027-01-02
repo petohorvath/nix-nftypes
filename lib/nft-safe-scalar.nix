@@ -54,8 +54,8 @@ let
     text: a name (with an optional trailing `*`), an address, or the
     catch-all `*`. `010` is a number (8), `$x` a variable, `1-5` a range,
     `a|b` an expression. Times and class ids are one token too, but are
-    left out. A name that is an nft keyword lexes as the keyword, which nft
-    rejects in element position or reads back as the same word.
+    left out. A name that is an nft keyword passes, though it lexes as the
+    keyword: the renderer refuses one that is no value where it stands.
   */
   isSymbol = s: s == "*" || isName (lib.removeSuffix "*" s) || isIp4 s || isMac s || isIp6 s;
 

@@ -23,6 +23,8 @@
     range          — write two rendered ends as a range.
     endsInName     — whether rendered text ends in a name or reference that
                      a `-` or `/` would continue.
+    isKeyword      — whether nft's lexer reads a word as a keyword where a
+                     value goes, in every scanner state or after `meta`.
     lastWord       — the last word of rendered text.
     safeName       — render an object name in a position (`identifier`, or
                      an object kind such as `counter`): refused when nft's
@@ -48,6 +50,9 @@
                    — refuse a field that nft's JSON parser ignores, which
                      text would load (ADR 0010).
     hasSingleColon — whether a word has exactly one `:`.
+    refuseKeywordValue
+                   — refuse a bare string that nft's text would read as a
+                     keyword, such as a selector, instead of a value.
     refuseMisreadNat
                    — refuse a NAT address or port that text would misread
                      across the `:` between them.
@@ -109,6 +114,8 @@ let
       limit = keywords.global ++ keywords.limit;
       synproxy = keywords.global ++ keywords.synproxy;
     };
+
+  isKeyword = word: builtins.elem word (keywords.global ++ keywords.metaValue);
 
   # `s`, refused when nft's lexer reads it as a keyword at `position`.
   assertNotKeyword =
@@ -396,6 +403,18 @@ let
       }
       "refusing to render a string that nft's text would misread. The renderer can't tell this value's type here (an `add element` command carries no set type), and nft's lexer reads the bare string as a number, a variable, a range or several tokens, so `010` would load as `8`. Give a number as an integer, or declare the elements in the set or map, whose type lets the renderer quote them.";
 
+  # A bare string that nft's lexer reads as a keyword, where its grammar
+  # takes that keyword as no value: `ct mark set` starts an assignment, and
+  # the `skuid` of `meta mark set skuid` is a selector.
+  refuseKeywordValue =
+    field: s:
+    refuse
+      {
+        inherit field;
+        value = s;
+      }
+      "refusing to render a string that nft's text reads as a keyword in this position, not as a value: it could load as a selector, an operator, or a statement of its own, or fail to parse. Give the number it stands for as an integer. JSON loads the string only where the field's type knows it as a name, or as a number for a protocol name such as `tcp`.";
+
   # Whether a word has exactly one `:`, as a class id or an address with a
   # port has and an IPv6 or MAC address hasn't.
   hasSingleColon = word: builtins.match "[^:]*:[^:]*" word != null;
@@ -450,6 +469,7 @@ in
     hasSingleColon
     identQuote
     isBareIdent
+    isKeyword
     lastWord
     namedReference
     priority
@@ -461,6 +481,7 @@ in
     refuseBarePrefix
     refuseBareRange
     refuseJsonIgnored
+    refuseKeywordValue
     refuseMisreadNat
     refuseNoTextSpelling
     refuseUnidentified

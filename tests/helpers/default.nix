@@ -45,6 +45,7 @@ in
       jsonIgnored = refusal "refusing to render a field that nft's JSON parser ignores";
       namedReference = refusal "refusing to render a named reference without its `@`";
       keywordName = refusal "refusing to render a name that nft's text lexer reads as the keyword";
+      keywordValue = refusal "refusing to render a string that nft's text reads as a keyword";
       barePrefix = refusal "refusing to render a bare string containing `/`[^\n]*which `dsl\\.expr\\.prefix` builds";
       bareRange = refusal "refusing to render a string that nft's text reads as a range[^\n]*which `dsl\\.expr\\.range` builds";
       unidentified = refusal "refusing to render a string that nft's text would misread";

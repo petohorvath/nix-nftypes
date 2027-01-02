@@ -2112,6 +2112,64 @@ rec {
         })
       ];
     }
+    # Keywords that nft's text takes as a value where they stand, which the
+    # renderer writes bare.
+    {
+      name = "keyword-values";
+      children = [
+        (dsl.table "inet" "t" {
+          chains.c.rules = [
+            [
+              (dsl.inSet meta.l4proto [
+                "ah"
+                "comp"
+                "dccp"
+                "esp"
+                "gre"
+                "icmp"
+                "icmpv6"
+                "igmp"
+                "sctp"
+                "tcp"
+                "udp"
+                "udplite"
+              ])
+            ]
+            [
+              (dsl.inSet meta.protocol [
+                "arp"
+                "ip"
+                "ip6"
+                "vlan"
+              ])
+            ]
+            [ (dsl.hasAnyFlag ct.status "dnat") ]
+            [ (dsl.hasAnyFlag ct.status "snat") ]
+            [ (dsl.eq meta.iiftype "ether") ]
+            [ (dsl.mangle ct.event "destroy") ]
+            # A later operand of a statement's key.
+            [
+              (dsl.vmap (dsl.expr.bitAnd tcp.flags (dsl.expr.bitOr "syn" "ecn")) [
+                [
+                  "syn"
+                  dsl.accept
+                ]
+              ])
+            ]
+            [
+              (dsl.vmap (dsl.expr.bitAnd ct.status "dnat") [
+                [
+                  "dnat"
+                  dsl.accept
+                ]
+              ])
+            ]
+            [ (dsl.eq tcp.flags "ecn") ]
+            [ (dsl.eq dsl.fields.icmp.type "redirect") ]
+          ];
+        })
+      ];
+    }
     # Values nft's text parses only quoted, or misreads bare, in each
     # position that gives a value its key.
     {

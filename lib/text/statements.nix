@@ -29,8 +29,10 @@ let
     renderExpression
     renderGoto
     renderJump
+    renderMangleValue
     renderMatchRight
     renderRightOf
+    renderStatementValue
     renderVerdict
     ;
   inherit (lib) optionalString;
@@ -165,9 +167,13 @@ let
   renderStatementHead =
     field: ctx: expression:
     let
+      word = expression.elem.val or expression;
       rendered = renderInnerExpression ctx expression;
     in
-    if builtins.match "[^ ,]*" rendered != null || lib.hasPrefix "{" rendered then
+    # `renderExpression` would refuse a keyword without naming `field`.
+    if builtins.isString word && primitives.isKeyword word then
+      primitives.refuseUnknownWord field word
+    else if builtins.match "[^ ,]*" rendered != null || lib.hasPrefix "{" rendered then
       primitives.refuseUnknownWord field rendered
     else
       rendered;
@@ -213,7 +219,7 @@ let
   /*
     mangle: `<key> set <value>`. The schema allows any expression for both
     sides; payload/meta/ct mangling all flow through this shape. The value
-    is quoted as the key needs (`renderRightOf`). A constant word, such as
+    is quoted as the key needs (`renderMangleValue`). A constant word, such as
     `tcp`, is a keyword that nft's text takes on the right of a match and
     in a set, but not in a value to set.
   */
@@ -226,9 +232,7 @@ let
     if constantWord != null then
       primitives.refuseNoTextSpelling "mangle value" "nft's text fails to parse the keyword `${constantWord}` in a value to set, where nft's JSON parser reads it as a number. Give the number as an integer."
     else
-      "${renderStatementHead "mangle key" ctx key} set ${
-        renderRightOf "mangle value" key (resetPrec ctx) value
-      }";
+      "${renderStatementHead "mangle key" ctx key} set ${renderMangleValue key (resetPrec ctx) value}";
 
   # quota: str → named ref;
   # attrset → `quota [over] <val> <unit> [used <u> <unit>]`.
@@ -392,9 +396,9 @@ let
         else
           " " + lib.concatMapStringsSep " " (renderStatement (resetPrec ctx)) stmt;
     in
-    "${safeToken "set op" op} ${
-      primitives.namedReference "reference" "set reference" set
-    } { ${renderInnerExpression ctx elem}${stmts} }";
+    "${safeToken "set op" op} ${primitives.namedReference "reference" "set reference" set} { ${
+      renderStatementValue "set elem" ctx elem
+    }${stmts} }";
 
   renderMapStatement =
     ctx:
@@ -412,9 +416,9 @@ let
         else
           " " + lib.concatMapStringsSep " " (renderStatement (resetPrec ctx)) stmt;
     in
-    "${safeToken "map op" op} ${
-      primitives.namedReference "reference" "map reference" map
-    } { ${renderInnerExpression ctx elem} : ${renderInnerExpression ctx data}${stmts} }";
+    "${safeToken "map op" op} ${primitives.namedReference "reference" "map reference" map} { ${
+      renderStatementValue "map elem" ctx elem
+    } : ${renderStatementValue "map data" ctx data}${stmts} }";
 
   # nft's text takes one log flag group per `flags` clause, its tcp flags
   # comma-joined (`flags tcp sequence,options flags skuid`), and ORs the
@@ -476,7 +480,7 @@ let
     }:
     "meter ${primitives.safeName "identifier" "meter name" name}"
     + optionalString (size != null) " size ${safeInteger "meter size" size}"
-    + " { ${renderInnerExpression ctx key} ${renderStatement (resetPrec ctx) stmt} }";
+    + " { ${renderStatementValue "meter key" ctx key} ${renderStatement (resetPrec ctx) stmt} }";
 
   # queue: `queue [flags <f>] num <n>` for a number or range, and
   # `queue [flags <f>] to <expr>` for any other expression (symhash,
@@ -505,7 +509,9 @@ let
   renderVmap =
     ctx:
     { key, data }:
-    "${renderInnerExpression ctx key} vmap ${renderRightOf "vmap key" key (resetPrec ctx) data}";
+    "${renderStatementValue "vmap key" ctx key} vmap ${
+      renderRightOf "vmap key" key (resetPrec ctx) data
+    }";
 
   # ct count: a named-object reference, `ct count <val>`, or
   # `ct count over <val>`.

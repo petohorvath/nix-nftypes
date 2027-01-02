@@ -2,6 +2,7 @@
   The keywords of nft's text lexer (src/scanner.l), which it reads as a
   keyword, never as a name, where the text renderer writes a name: a set
   named `counter` fails to parse in `add set ip t counter`, quoted or not.
+  A value the renderer writes bare is checked with them too.
   `global` holds the keywords of every scanner state; each other list the
   keywords of the state a name follows, such as `counter` after the
   `counter` keyword. Each list is the union of the supported nftables
@@ -173,6 +174,12 @@
     "xor"
     "xt"
   ];
+  # The keyword of the state that `meta` starts that nft's text takes without
+  # `meta` before it, as `ipsec`. The state holds past the `set` of a mangle,
+  # so `meta mark set secpath` loads a selector. It matters only for values.
+  # No check compares it with the lexer, whose other `meta` keywords load only
+  # after `meta`.
+  metaValue = [ "secpath" ];
   at = [
     "ll"
     "nh"

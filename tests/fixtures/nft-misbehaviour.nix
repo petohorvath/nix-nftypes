@@ -265,6 +265,57 @@ let
     ];
   };
 
+  ipChain.add.chain = {
+    family = "ip";
+    table = "t";
+    name = "c";
+  };
+
+  # `ipTable` with a chain `c`, which holds the rule `expr`.
+  ipTableWithRule = expr: {
+    nftables = ipTable.nftables ++ [
+      ipChain
+      {
+        add.rule = {
+          family = "ip";
+          table = "t";
+          chain = "c";
+          inherit expr;
+        };
+      }
+    ];
+  };
+
+  /*
+    A word that nft's lexer reads as a keyword where a value goes, and that
+    loads as other syntax: an assignment or a selector. nft's JSON parser
+    rejects each of these words there, so text refuses them. Loads the rule
+    `text` with `nft`, and prints the rule it lists.
+  */
+  keywordLoadsCase = name: text: listed: {
+    inherit name;
+    knownDifference = "docs/text-coverage.md";
+    ruleset.nftables = ipTable.nftables ++ [
+      {
+        add.map = {
+          family = "ip";
+          table = "t";
+          name = "m";
+          type = "mark";
+          map = "mark";
+          size = 8;
+          flags = [ "dynamic" ];
+        };
+      }
+      ipChain
+    ];
+    inspect = ''
+      nft 'add rule ip t c ${text}'
+      nft list chain ip t c | sed -n 's/^\t\t//p'
+    '';
+    misbehaviour = "${listed}\n";
+  };
+
   # For delete, list, and destroy, the JSON object-command path passes the
   # kernel object number as nft's command object type: a ct expectation (9)
   # is a table and a ct timeout (7) a chain.
@@ -406,32 +457,29 @@ in
     (keywordCase "hour-datatype-fails-in-text" "hour" (ipTableWithSet "hour")
       "add set ip t s { type hour; }"
     )
-    (keywordCase "constant-mark-value-fails-in-text" "newline" {
-      nftables = ipTable.nftables ++ [
-        {
-          add.chain = {
-            family = "ip";
-            table = "t";
-            name = "c";
-          };
-        }
-        {
-          add.rule = {
-            family = "ip";
-            table = "t";
-            chain = "c";
-            expr = [
-              {
-                mangle = {
-                  key.meta.key = "mark";
-                  value = "tcp";
-                };
-              }
-            ];
-          };
-        }
-      ];
-    } "add rule ip t c meta mark set tcp")
+    (keywordCase "constant-mark-value-fails-in-text" "newline" (ipTableWithRule [
+      {
+        mangle = {
+          key.meta.key = "mark";
+          value = "tcp";
+        };
+      }
+    ]) "add rule ip t c meta mark set tcp")
+    (keywordLoadsCase "set-flag-loads-as-assignment-in-text" "ct mark set meta mark counter accept"
+      "ct mark set meta mark counter packets 0 bytes 0 accept"
+    )
+    (keywordLoadsCase "keyword-mark-value-loads-as-selector-in-text" "meta mark set skuid"
+      "meta mark set meta skuid"
+    )
+    (keywordLoadsCase "secpath-mark-value-loads-as-selector-in-text" "meta mark set secpath"
+      "meta mark set meta ipsec"
+    )
+    (keywordLoadsCase "keyword-element-loads-as-selector-in-text" "add @m { skuid : cgroup }"
+      "add @m { meta skuid : meta cgroup }"
+    )
+    (keywordLoadsCase "keyword-vmap-key-loads-as-selector-in-text" "skuid vmap { 1 : accept }"
+      "meta skuid vmap { 1 : accept }"
+    )
     /*
       nft's text reads a leading 0 as octal and `0x` as hexadecimal, while
       its JSON parser takes no string in an integer field, so text refuses
