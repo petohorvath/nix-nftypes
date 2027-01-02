@@ -56,7 +56,45 @@ in
       };
     }
 
-    # Named map: external-port → internal-port (same host)
+    # Dynamic sets for per-source SSH rate limiting; entries expire after
+    # 1 minute. Once a set reaches `size`, new sources are refused until
+    # old entries expire (spoofed SYNs or rotating IPv6 addresses can fill
+    # it).
+    {
+      add = {
+        set = {
+          family = "inet";
+          table = tableName;
+          name = "ssh_limit_v4";
+          type = "ipv4_addr";
+          flags = [
+            "dynamic"
+            "timeout"
+          ];
+          timeout = 60;
+          size = 65536;
+        };
+      };
+    }
+
+    {
+      add = {
+        set = {
+          family = "inet";
+          table = tableName;
+          name = "ssh_limit_v6";
+          type = "ipv6_addr";
+          flags = [
+            "dynamic"
+            "timeout"
+          ];
+          timeout = 60;
+          size = 65536;
+        };
+      };
+    }
+
+    # Named map: external-port → internal-port
     {
       add = {
         map = {
@@ -94,6 +132,21 @@ in
       };
     }
 
+    # Loopback always allowed
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "input";
+          expr = [
+            (match (meta "iifname") "==" "lo")
+            { accept = null; }
+          ];
+        };
+      };
+    }
+
     # Established connections bypass everything
     {
       add = {
@@ -108,7 +161,7 @@ in
                   key = "state";
                 };
               }
-              "in"
+              "=="
               {
                 set = [
                   "established"
@@ -122,7 +175,7 @@ in
       };
     }
 
-    # Trusted subnets → accept
+    # Essential IPv6 neighbour discovery (router solicitations on LAN)
     {
       add = {
         rule = {
@@ -130,6 +183,43 @@ in
           table = tableName;
           chain = "input";
           expr = [
+            (match (payload "icmpv6" "type") "==" {
+              set = [
+                "nd-neighbor-solicit"
+                "nd-neighbor-advert"
+                "nd-router-advert"
+              ];
+            })
+            { accept = null; }
+          ];
+        };
+      };
+    }
+
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "input";
+          expr = [
+            (match (meta "iifname") "==" "eth1")
+            (match (payload "icmpv6" "type") "==" "nd-router-solicit")
+            { accept = null; }
+          ];
+        };
+      };
+    }
+
+    # Trusted subnets on the internal interface → accept
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "input";
+          expr = [
+            (match (meta "iifname") "==" "eth1")
             (match (payload "ip" "saddr") "==" "@trusted_v4")
             {
               counter = {
@@ -143,7 +233,7 @@ in
       };
     }
 
-    # Rate-limited SSH
+    # Per-source rate-limited SSH (IPv4 and IPv6)
     {
       add = {
         rule = {
@@ -152,11 +242,25 @@ in
           chain = "input";
           expr = [
             (match (payload "tcp" "dport") "==" 22)
+            (match {
+              ct = {
+                key = "state";
+              };
+            } "in" "new")
             {
-              limit = {
-                rate = 10;
-                per = "minute";
-                burst = 5;
+              set = {
+                op = "update";
+                elem = payload "ip" "saddr";
+                set = "@ssh_limit_v4";
+                stmt = [
+                  {
+                    limit = {
+                      rate = 10;
+                      per = "minute";
+                      burst = 5;
+                    };
+                  }
+                ];
               };
             }
             { accept = null; }
@@ -165,7 +269,42 @@ in
       };
     }
 
-    # Reject everything else from the outside with an icmp code
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "input";
+          expr = [
+            (match (payload "tcp" "dport") "==" 22)
+            (match {
+              ct = {
+                key = "state";
+              };
+            } "in" "new")
+            {
+              set = {
+                op = "update";
+                elem = payload "ip6" "saddr";
+                set = "@ssh_limit_v6";
+                stmt = [
+                  {
+                    limit = {
+                      rate = 10;
+                      per = "minute";
+                      burst = 5;
+                    };
+                  }
+                ];
+              };
+            }
+            { accept = null; }
+          ];
+        };
+      };
+    }
+
+    # Rate-limit logging, then reject everything else with an icmp code
     {
       add = {
         rule = {
@@ -174,17 +313,113 @@ in
           chain = "input";
           expr = [
             {
+              limit = {
+                rate = 5;
+                per = "second";
+                burst = 10;
+              };
+            }
+            {
               log = {
                 prefix = "DROPPED: ";
                 level = "info";
               };
             }
+          ];
+        };
+      };
+    }
+
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "input";
+          expr = [
             {
               reject = {
                 type = "icmpx";
                 expr = "admin-prohibited";
               };
             }
+          ];
+        };
+      };
+    }
+
+    # Forward chain
+    {
+      add = {
+        chain = {
+          family = "inet";
+          table = tableName;
+          name = "forward";
+          type = "filter";
+          hook = "forward";
+          prio = 0;
+          policy = "drop";
+        };
+      };
+    }
+
+    # Established connections bypass everything
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "forward";
+          expr = [
+            (match
+              {
+                ct = {
+                  key = "state";
+                };
+              }
+              "=="
+              {
+                set = [
+                  "established"
+                  "related"
+                ];
+              }
+            )
+            { accept = null; }
+          ];
+        };
+      };
+    }
+
+    # Outbound traffic from the internal interface
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "forward";
+          expr = [
+            (match (meta "iifname") "==" "eth1")
+            { accept = null; }
+          ];
+        };
+      };
+    }
+
+    # Forwarded connections matched by DNAT
+    {
+      add = {
+        rule = {
+          family = "inet";
+          table = tableName;
+          chain = "forward";
+          expr = [
+            (match {
+              ct = {
+                key = "status";
+              };
+            } "in" "dnat")
+            { accept = null; }
           ];
         };
       };

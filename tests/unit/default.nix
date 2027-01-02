@@ -18,6 +18,7 @@ in
   dsl-parity = import ./dsl-parity.nix testContext;
   dsl-validation = import ./dsl-validation.nix testContext;
   emitted-value-safety = import ./emitted-value-safety.nix testContext;
+  examples = import ./examples.nix testContext;
   expr-scalar-safety = import ./expr-scalar-safety.nix testContext;
   expr-token-safety = import ./expr-token-safety.nix testContext;
   expression-keys = import ./expression-keys.nix testContext;

@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Harden `examples/basic-firewall-dsl.nix` and `examples/basic-firewall.nix`: add a `forward` chain with a `drop` policy, bind `@trusted_v4` to `eth1`, accept loopback and IPv6 neighbour discovery, and replace the global SSH rate limit with dynamic IPv4 and IPv6 per-source sets.
+- Harden `examples/home-router-dsl.nix`: separate ICMP's named limit from SSH, rate-limit SSH per source and populate the IPv4 and IPv6 brute-force sets, check `@blocked_v4` before accepting established traffic in `input` and `forward`, accept IPv6 neighbour discovery, split `flow add @fastpath` from the `forward` accept rule, and accept `ct status dnat`.
+- Rate-limit every `log` rule separately from its `reject` or `drop` verdict in all three example firewalls.
+- Remove `flags = [ "dormant" ]` from the main Table tree example in `docs/api.md`, which unregistered the example's `input` base chain so its `drop` policy never filtered traffic.
 - Text loads the value JSON loads for a string such as `"010"` in the positions that still wrote it bare: a hardware address, in a match and as a value to set, an element of a set or map declared as `uid`, `iface_index`, `ether_addr`, or `time`, the address of a prefix, and the operands of a binary operation with the value it is compared with. `eq fields.ether.saddr "010"` loaded as an address ending in `08` instead of `10`, and `"010"` in a set of `uid` as 8 instead of 10 ([#141](https://github.com/petohorvath/nix-nftypes/issues/141)).
 - Text no longer loads `eq fields.meta.priority "tcp"` as `meta priority none`. nft rejects it, as it rejects the JSON.
 - The text renderers refuse what nft's text can't load: a set or map declared as `day` or `hour`, and a protocol name such as `"tcp"`, or `"redirect"`, in a value to set, as in `mangle fields.meta.mark "tcp"`. nft failed on the text with a syntax error.
