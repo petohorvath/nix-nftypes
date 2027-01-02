@@ -9,6 +9,8 @@
     parser takes a direction for (ct_dir_keys in json_parse_ct_expr). It
     fails any other with one ("Direction not supported by CT key"), and
     `nft -c -j` (1.1.7) fails a required one without ("Invalid argument");
+  - `bitmask`: `true` for a key whose nft datatype has `bitmask_type` as
+    its basetype, so nft linearizes `op = "in"` as `(left & flags) != 0`;
   - `quote`: how text writes a string the key is compared with or keyed
     by. Without it, the string renders bare. It is one of:
     - `"ifname"`: quoted, as an interface name;
@@ -138,9 +140,15 @@ let
 
     # ct_templates[] in src/ct.c, the keys json_parse_ct_expr looks up.
     ct = [
-      { key = "state"; }
+      {
+        key = "state";
+        bitmask = true;
+      }
       { key = "direction"; }
-      { key = "status"; }
+      {
+        key = "status";
+        bitmask = true;
+      }
       { key = "mark"; }
       {
         key = "expiration";
@@ -174,7 +182,10 @@ let
         key = "proto-dst";
         direction = "required";
       }
-      { key = "label"; }
+      {
+        key = "label";
+        bitmask = true;
+      }
       {
         key = "bytes";
         direction = "optional";
@@ -191,7 +202,10 @@ let
         key = "zone";
         direction = "optional";
       }
-      { key = "event"; }
+      {
+        key = "event";
+        bitmask = true;
+      }
       {
         key = "ip saddr";
         direction = "required";
@@ -279,6 +293,11 @@ let
     in
     lib.mapAttrs (key: entry: entryByKey.${entry.aliasOf or key}.quote or null) entryByKey
   ) entriesByTag;
+
+  # The ct keys whose datatype has `bitmask_type` as its basetype
+  # (src/ct.c: `ct_state_type`, `ct_status_type`, `ct_label_type`,
+  # `ct_event_type`).
+  ctBitmaskKeys = keysWhere (entry: entry.bitmask or false) "ct";
 in
 {
   # Every key by expression tag: the values of the schema's enums.
@@ -296,6 +315,30 @@ in
   # The ct keys that take a direction, and those that need one.
   ctDirKeys = keysWhere (entry: entry ? direction) "ct";
   ctKeysNeedingDir = keysWhere (entry: (entry.direction or null) == "required") "ct";
+
+  /*
+    Whether `expression` is a bare key whose nft datatype has
+    `bitmask_type` as its basetype: `tcp flags` (named or inner-tunnel,
+    `tcp_flag_type`) and `ct` `state`, `status`, `label`, and `event`.
+    `netlink_gen_relational` (src/netlink_linearize.c) emits a flag test
+    `(left & flags) != 0` for `op = "in"` only for these keys and never
+    for a binary operation on one. `comp flags` and `vxlan flags` use
+    `bitmask_type` directly, whose basetype is `integer_type`, so nft
+    loads an exact comparison for them too.
+  */
+  isBitmaskKey =
+    expression:
+    let
+      tags = if builtins.isAttrs expression then builtins.attrNames expression else [ ];
+      tag = builtins.head tags;
+      body = expression.${tag};
+    in
+    builtins.length tags == 1
+    && builtins.isAttrs body
+    && (
+      (tag == "payload" && (body.protocol or null) == "tcp" && (body.field or null) == "flags")
+      || (tag == "ct" && builtins.elem (body.key or null) ctBitmaskKeys && (body.dir or null) == null)
+    );
 
   # The `quote` of a datatype's strings, or null. Takes any value, as
   # `quoteOf` does.

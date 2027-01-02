@@ -110,6 +110,12 @@ let
         "saddr"
       ];
     };
+    # `op = "in"` needs a bare bitmask key (or a set on the right).
+    "statementBodies.matchBody.op" = op: {
+      left.ct.key = "state";
+      right = "established";
+      inherit op;
+    };
   };
 
   # Fields the generator can't handle, each with its reason.

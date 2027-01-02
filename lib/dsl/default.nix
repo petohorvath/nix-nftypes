@@ -17,6 +17,7 @@
   objects,
   selectBodiesByTag,
   expandTables,
+  isBitmaskKey,
   isMatchKey,
   resetOrder,
   rulesetEntry,
@@ -42,7 +43,14 @@ let
   };
 
   fields = import ./fields { inherit enums lib; };
-  ops = import ./ops.nix { inherit isMatchKey lib statement; };
+  ops = import ./ops.nix {
+    inherit
+      isBitmaskKey
+      isMatchKey
+      lib
+      statement
+      ;
+  };
   verdicts = import ./verdicts.nix { inherit statement; };
   exprs = import ./exprs.nix {
     inherit

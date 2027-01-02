@@ -419,6 +419,16 @@ let
       add table inet t
       add map inet t cache { type ipv4_addr : mark; flags dynamic; }
     '';
+    "dslParity.testOpHasAnyFlagTunnelTcpFlags" = {
+      before = [
+        (matchWith 4789 {
+          payload = {
+            protocol = "udp";
+            field = "dport";
+          };
+        })
+      ];
+    };
     "dslParity.testOpInSetRef".state = ''
       add table inet t
       add set inet t trusted { type ipv4_addr; }

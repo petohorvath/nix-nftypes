@@ -9,6 +9,7 @@
   is the nftables `in` operator, which tests flag bits.
 */
 {
+  isBitmaskKey,
   isMatchKey,
   lib,
   statement,
@@ -144,11 +145,31 @@ let
 
   /*
     Match when any of `flags` is set in `left`, with the nftables `in`
-    operator: nft tests `(left & flags) != 0`. `left` is the expression
-    under test, such as `tcp.flags`, and `flags` a flag value or a list of
-    them. Returns a match statement, and throws when it doesn't validate.
+    operator: nft tests `(left & flags) != 0`. `left` must be a bare
+    bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or
+    `ct event`), and `flags` a flag value, a list of flags, or a binary
+    operation (never a set, range, or prefix). Returns a match statement,
+    and throws when `right` is a set, `left` is not a bare bitmask key, or
+    the statement doesn't validate.
   */
-  hasAnyFlag = mkMatch "hasAnyFlag" "in";
+  hasAnyFlag =
+    left: right:
+    if isMatchKey right && !(isMatchKey left) then
+      mkMatch "hasAnyFlag" "in" left right
+    else if isSet right then
+      location.fail (location.builder [ "hasAnyFlag" ])
+        "the right side is a set, which makes the match an exact-match membership test, not a flag test; pass a list of flags to `hasAnyFlag`, or test set membership with `inSet`"
+    else
+      let
+        result = mkMatch "hasAnyFlag" "in" left right;
+      in
+      builtins.seq result.match (
+        if !(isBitmaskKey left) then
+          location.fail (location.builder [ "hasAnyFlag" ])
+            "the left side is not a bare bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or `ct event`), so nft does not test `(left & flags) != 0`; write `ne (expr.bitAnd key flags) 0` for a bit test, or `eq` for a range"
+        else
+          result
+      );
 in
 {
   inherit

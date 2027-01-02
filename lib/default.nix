@@ -91,6 +91,7 @@ let
     objects = objects.all;
     inherit (objects) deleteBodiesByTag selectBodiesByTag;
     statementBodiesByTag = statements.bodiesByTag;
+    inherit (statements) isBitmaskKey;
     isMatchKey = statements.isKeySide;
     expressionBodiesByTag = expressions.bodiesByTag;
     expressionBodies = expressions.all;

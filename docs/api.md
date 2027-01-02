@@ -308,14 +308,24 @@ Top-level match helpers include:
 - `eq`, `ne`, `lt`, `gt`, `le`, `ge`;
 - `inSet`, `notInSet`;
 - `hasAnyFlag`, nft's `in` operator, which matches when any of the given flags
-  is set: `hasAnyFlag tcp.flags [ "syn" "ack" ]` is `tcp flags syn, ack`.
+  is set: `hasAnyFlag tcp.flags [ "syn" "ack" ]` is `tcp flags syn, ack`. It
+  takes a bare bitmask key (`tcp.flags`, named or inner-tunnel, or `ct.state`,
+  `ct.status`, `ct.label`, or `ct.event`) and flags on the right; it throws on
+  any other key or a masked left side, pointing to `ne (expr.bitAnd key flags)
+0`, and throws on a set or set reference, pointing to a list of flags or to
+  `inSet`.
 
-Each family has one job. `eq` and `ne` compare with one value, and
-`inSet` and `notInSet` test membership in a list, a set expression, or a named
-set's `"@name"`, though nft writes both as `==` or `!=`. So `eq` with a set
-throws and points to `inSet`, as `ne` does to `notInSet`, and `inSet` with one
-value throws and points to `eq`, as `notInSet` does to `ne`. The schema takes
-either shape, as `nft -j list` writes them.
+Each family has one job. `eq` and `ne` compare with one value, `inSet` and
+`notInSet` test membership in a list, a set expression, or a named set's
+`"@name"`, and `hasAnyFlag` tests flag bits on a bare bitmask key, though nft
+writes both `eq` and `inSet` as `==` and `ne` and `notInSet` as `!=`. So `eq`
+with a set throws and points to `inSet`, as `ne` does to `notInSet`, `inSet`
+with one value throws and points to `eq`, as `notInSet` does to `ne`, and
+`hasAnyFlag` with a set throws and points to a list of flags or `inSet`. The
+schema takes a raw `op = "in"` match for a bare bitmask key against flags, for
+a set or set reference on the right, and for a `meta hour` range (which nft
+lists with `op = "in"` in Read-back), and rejects any other `op = "in"` match
+because nft loads an exact comparison instead of `(left & flags) != 0`.
 
 Together they cover nft's seven match operators. Each validates its match
 statement when called, as the statement builders do (see

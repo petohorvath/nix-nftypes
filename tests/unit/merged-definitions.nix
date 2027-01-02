@@ -118,4 +118,18 @@ in
       msg = "is not of type `chain body with type, hook and prio all set";
     };
   };
+
+  testInMatchNonBitmaskFromTwoModulesThrows = {
+    expr = merge types.statementBodies.matchBody [
+      {
+        op = "in";
+        right = 2;
+      }
+      { left.meta.key = "mark"; }
+    ];
+    expectedError = {
+      type = "ThrownError";
+      msg = "ne \\(expr\\.bitAnd key flags\\) 0";
+    };
+  };
 }

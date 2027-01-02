@@ -227,6 +227,67 @@ let
       value = dsl.notInSet dsl.fields.ip.saddr (dsl.expr.prefix "10.0.0.0" 8);
       msg = "^nix-nftypes: dsl\\.notInSet: the right side is one value, not a set; compare with it using `ne`";
     };
+    # `hasAnyFlag` promises `(left & flags) != 0`, which nft emits only for
+    # a bare bitmask key (`tcp flags`, `ct state`/`status`/`label`/`event`)
+    # with flags on the right; a set makes it an exact-match membership
+    # test, and any other key or a masked left side loads an exact
+    # comparison.
+    hasAnyFlagAnonymousSet = {
+      value = dsl.hasAnyFlag dsl.fields.tcp.flags (
+        dsl.expr.set [
+          "syn"
+          "rst"
+        ]
+      );
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a set.*list of flags.*`inSet`";
+    };
+    hasAnyFlagSingletonCtStateSet = {
+      value = dsl.hasAnyFlag dsl.fields.ct.state (dsl.expr.set [ "established" ]);
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a set.*list of flags.*`inSet`";
+    };
+    hasAnyFlagNamedSet = {
+      value = dsl.hasAnyFlag dsl.fields.tcp.flags (dsl.expr.setRef "flags_set");
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a set.*list of flags.*`inSet`";
+    };
+    hasAnyFlagWrappedSetRef = {
+      value = dsl.hasAnyFlag dsl.fields.tcp.flags { set = "@flags_set"; };
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: the right side is a set.*list of flags.*`inSet`";
+    };
+    hasAnyFlagNonBitmaskKey = {
+      value = dsl.hasAnyFlag dsl.fields.meta.mark 2;
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+    };
+    hasAnyFlagCompFlags = {
+      value = dsl.hasAnyFlag dsl.fields.comp.flags 2;
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+    };
+    hasAnyFlagVxlanFlags = {
+      value = dsl.hasAnyFlag (dsl.expr.payloadTunnel {
+        tunnel = "vxlan";
+        protocol = "vxlan";
+        field = "flags";
+      }) 2;
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+    };
+    hasAnyFlagMaskedLeft = {
+      value = dsl.hasAnyFlag (dsl.expr.bitAnd dsl.fields.tcp.flags (dsl.expr.bitOr "syn" "fin")) [
+        "syn"
+        "fin"
+      ];
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+    };
+    hasAnyFlagRangeRight = {
+      value = dsl.hasAnyFlag dsl.fields.tcp.flags (dsl.expr.range "fin" "syn");
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: ";
+    };
+    hasAnyFlagPrefixRight = {
+      value = dsl.hasAnyFlag dsl.fields.tcp.flags (dsl.expr.prefix "syn" 4);
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: ";
+    };
+    hasAnyFlagMetaHourRange = {
+      value = dsl.hasAnyFlag dsl.fields.meta.hour (dsl.expr.range "21:00" "02:00");
+      msg = "^nix-nftypes: dsl\\.hasAnyFlag: .*`ne \\(expr\\.bitAnd key flags\\) 0`";
+    };
     rulesetUncalledBuilder = {
       value = dsl.ruleset [ dsl.flush.ruleset ];
       msg = "^nix-nftypes: dsl\\.ruleset: .*got a function, such as a builder not yet called; call it";
