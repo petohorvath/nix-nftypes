@@ -139,10 +139,10 @@ let
   notInSet = left: right: mkMatch "notInSet" "!=" left (wrapSet "notInSet" "ne" right);
 
   /*
-    Match when any of `flags` is set in `left`, with the nftables `in`
-    operator: nft tests `(left & flags) != 0`. `left` must be a bare
+    Match when any flag in `right` is set in `left`, with the nftables
+    `in` operator: nft tests `(left & right) != 0`. `left` must be a bare
     bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or
-    `ct event`), and `flags` a flag value, a list of flags, or a binary
+    `ct event`), and `right` a flag value, a list of flags, or a binary
     operation (never a set, range, or prefix). Returns a match statement,
     and throws when `right` is a set, range, or prefix, `left` is not a
     bare bitmask key, or the statement doesn't validate.

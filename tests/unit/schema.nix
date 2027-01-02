@@ -4877,6 +4877,24 @@ textDriftTests
             ];
           }
         );
+        # nft can also list `op = "in"` for a binary operation of two
+        # bitmask keys; Read-back accepts it while input rejects it.
+        combinedBitmaskInput = accepts (
+          match {
+            "&" = [
+              { ct.key = "state"; }
+              { ct.key = "state"; }
+            ];
+          } "new"
+        );
+        combinedBitmaskReadBack = acceptsReadBack (
+          match {
+            "&" = [
+              { ct.key = "state"; }
+              { ct.key = "state"; }
+            ];
+          } "new"
+        );
         # Non-bitmask keys and masked/concat left sides are rejected.
         metaMarkScalar = accepts (match metaMark 2);
         metaMarkList = accepts (
@@ -4961,6 +4979,8 @@ textDriftTests
         maskedInSetRef = true;
         metaHourRangeInput = true;
         metaHourRangeReadBack = true;
+        combinedBitmaskInput = false;
+        combinedBitmaskReadBack = true;
         metaMarkScalar = false;
         metaMarkList = false;
         tcpDportScalar = false;

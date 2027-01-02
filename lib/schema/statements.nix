@@ -164,10 +164,6 @@ let
     in
     tag == "range" || tag == "prefix";
 
-  # Whether `v` is a flag value, list, or binary operation (not a set,
-  # range, or prefix).
-  isFlagTestRight = v: !(isSet v || isRangeOrPrefix v);
-
   # nft lists a cross-day `meta hour` range with `op = "in"`
   # (`src/netlink_delinearize.c`), and accepts `op = "in"` for any
   # `meta hour` range as a range match.
@@ -175,20 +171,26 @@ let
     left: right: tagOf left == "meta" && (left.meta.key or null) == "hour" && tagOf right == "range";
 
   /*
-    Whether a match with `op = "in"` does what it says in nft:
+    Whether an input match with `op = "in"` does what it says in nft:
     - a flag test `(left & flags) != 0` on a bare bitmask key (`tcp flags`,
-      `ct state`, `ct status`, `ct label`, or `ct event`) with flags on the
-      right (not a range or prefix);
-    - set membership when the right side is a set or `"@name"` reference;
+      `ct state`, `ct status`, `ct label`, or `ct event`), where `right` is
+      neither a set nor a range or prefix (which nft never linearizes
+      through `netlink_gen_flagcmp`);
+    - set membership when `right` is a set or `"@name"` reference;
     - a `meta hour` range, which nft lists with `op = "in"` in Read-back
       and loads as a range match.
 
     For any other key or a masked left side, nft loads an exact comparison
-    instead of a flag test (a Known difference, ADR 0010).
+    instead of a flag test (a Known difference, ADR 0010). Read-back accepts
+    any `op = "in"` that nft lists (such as a binary operation of two
+    bitmask keys, which nft can list as `in` even though reloading it would
+    load an exact comparison).
   */
   isValidInMatch =
     left: right:
-    isSet right || isMetaHourRange left right || (isBitmaskKey left && isFlagTestRight right);
+    isSet right
+    || isMetaHourRange left right
+    || (isBitmaskKey left && !(isSet right || isRangeOrPrefix right));
 
   # Its own name, as the generated schema tests read a type's name to
   # build a value it takes: a string, which `expr`'s name gives, isn't a
@@ -426,7 +428,8 @@ let
 
     matchBody = internal.discriminatedSubmodule {
       invariant =
-        body: (body.op or null) != "in" || isValidInMatch (body.left or null) (body.right or null);
+        body:
+        readBack || (body.op or null) != "in" || isValidInMatch (body.left or null) (body.right or null);
       description = "match body whose `in` operator tests a bare bitmask key (`tcp flags`, `ct state`, `ct status`, `ct label`, or `ct event`) against flags, matches a set or set reference, or matches a `meta hour` range; for any other key or a masked left side, write `op = \"!=\"` with `left = { \"&\" = [ key flags ]; }` and `right = 0` (or `ne (expr.bitAnd key flags) 0` in the DSL, combining several flags with `expr.bitOr`; for `ct label`, test bare `ct label` directly since nft reads `0` as bit 0)";
       options = {
         left = mkOption {

@@ -326,13 +326,12 @@ in
 
   /*
     Whether `expression` is a bare key whose nft datatype has
-    `bitmask_type` as its basetype: `tcp flags` (named or inner-tunnel,
-    `tcp_flag_type`) and `ct` `state`, `status`, `label`, and `event`.
-    `netlink_gen_relational` (src/netlink_linearize.c) emits a flag test
-    `(left & flags) != 0` for `op = "in"` only for these keys and never
-    for a binary operation on one. `comp flags` and `vxlan flags` use
-    `bitmask_type` directly, whose basetype is `integer_type`, so nft
-    loads an exact comparison for them too.
+    `bitmask_type` as its basetype: `payloadBitmaskFields` (`tcp flags`,
+    named or inner-tunnel) and `ctBitmaskKeys` (`ct` `state`, `status`,
+    `label`, and `event`). `netlink_gen_relational`
+    (src/netlink_linearize.c) emits a flag test `(left & flags) != 0` for
+    `op = "in"` only for these keys and never for a binary operation on
+    one.
   */
   isBitmaskKey =
     expression:
