@@ -502,6 +502,296 @@ in
       '';
       misbehaviour = "size 16\ntimeout 10ms\nip saddr 10.0.0.0/20\n";
     }
+    /*
+      nft assigns an integer to a narrower field without a check, so a
+      larger value loads as its low bits, and multiplies an amount by its
+      unit, and seconds into milliseconds, past the field's width. The
+      schema rejects each value (lib/integer-ranges.nix). Each one here is
+      the field's width, times a unit where it has one, and the small
+      number that loads.
+    */
+    {
+      name = "wide-integers-truncated";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables =
+        let
+          inTable = {
+            family = "ip";
+            table = "t";
+          };
+          add = kind: name: body: { add.${kind} = inTable // { inherit name; } // body; };
+          rule = expr: {
+            add.rule = inTable // {
+              chain = "c";
+              inherit expr;
+            };
+          };
+          setMark = value: {
+            mangle = {
+              key.meta.key = "mark";
+              inherit value;
+            };
+          };
+          matches = left: {
+            match = {
+              op = "==";
+              inherit left;
+              right = 5;
+            };
+          };
+        in
+        ipTable.nftables
+        ++ [
+          (add "chain" "c" { })
+          (add "chain" "base" {
+            type = "filter";
+            hook = "input";
+            prio = 4294967301;
+          })
+          (add "set" "size" {
+            type = "ipv4_addr";
+            size = 4294967301;
+          })
+          # The kernel doubles an interval set's size.
+          (add "set" "intervals" {
+            type = "ipv4_addr";
+            flags = [ "interval" ];
+            size = 2147483653;
+          })
+          (add "set" "times" {
+            type = "ipv4_addr";
+            flags = [ "timeout" ];
+            # 2^64 and 2^32 milliseconds, and some seconds.
+            timeout = 18446744073709611;
+            "gc-interval" = 4295027;
+          })
+          (add "set" "elements" {
+            type = "ipv4_addr";
+            flags = [ "timeout" ];
+            elem = [
+              {
+                elem = {
+                  val = "192.0.2.1";
+                  timeout = 18446744073709611;
+                };
+              }
+            ];
+          })
+          (add "flowtable" "f" {
+            hook = "ingress";
+            prio = 4294967301;
+          })
+          (add "ct expectation" "ce" {
+            l3proto = "ip";
+            protocol = "tcp";
+            dport = 21;
+            timeout = 4294968296;
+            size = 261;
+          })
+          # 2^31 seconds are a multiple of 2^32 ticks at any even tick rate.
+          (add "ct timeout" "cto" {
+            l3proto = "ip";
+            protocol = "tcp";
+            policy.established = 2147483653;
+          })
+          (add "synproxy" "sp" {
+            mss = 70000;
+            wscale = 300;
+          })
+          (add "limit" "l" {
+            rate = 17592186044421;
+            rate_unit = "mbytes";
+            per = "second";
+            burst = 4101;
+            burst_unit = "mbytes";
+          })
+          (rule [
+            {
+              "ct count" = {
+                val = 4294967301;
+                inv = true;
+              };
+            }
+          ])
+          (rule [
+            {
+              quota = {
+                val = 17592186044421;
+                val_unit = "mbytes";
+                used = 17592186044417;
+                used_unit = "mbytes";
+              };
+            }
+          ])
+          (rule [
+            {
+              limit = {
+                rate = 1;
+                per = "second";
+                burst = 4294967301;
+              };
+            }
+          ])
+          (rule [
+            {
+              limit = {
+                rate = 1;
+                rate_unit = "mbytes";
+                per = "second";
+                burst = 4101;
+                burst_unit = "mbytes";
+              };
+            }
+          ])
+          (rule [
+            {
+              log = {
+                group = 65541;
+                snaplen = 4294967301;
+                "queue-threshold" = 65541;
+              };
+            }
+          ])
+          (rule [
+            {
+              synproxy = {
+                mss = 70000;
+                wscale = 300;
+              };
+            }
+          ])
+          (rule [
+            (setMark {
+              numgen = {
+                mode = "inc";
+                mod = 4294967301;
+                offset = 4294967301;
+              };
+            })
+          ])
+          (rule [
+            (setMark {
+              jhash = {
+                expr.payload = {
+                  protocol = "ip";
+                  field = "saddr";
+                };
+                mod = 4294967301;
+                offset = 4294967301;
+                seed = 4294967301;
+              };
+            })
+          ])
+          # The offset of the TCP destination port, and of maxseg's size.
+          (rule [
+            (matches {
+              payload = {
+                base = "th";
+                offset = 4294967312;
+                len = 4294967312;
+              };
+            })
+          ])
+          (rule [
+            (matches {
+              "tcp option" = {
+                base = 2;
+                offset = 65552;
+                len = 4294967312;
+              };
+            })
+          ])
+        ];
+      inspect = ''
+        nft -j list ruleset | jq -c '.nftables[]
+          | select(.metainfo or .table | not) | .[]
+          | .expr[0] // del(.family, .table, .handle, .type, .flags,
+              .protocol, .l3proto, .elem[]?.elem.expires)'
+      '';
+      misbehaviour = ''
+        {"name":"c"}
+        {"name":"base","hook":"input","prio":5,"policy":"accept"}
+        {"name":"ce","dport":21,"timeout":1000,"size":5}
+        {"name":"cto","policy":{"established":5}}
+        {"name":"sp","mss":4464,"wscale":44}
+        {"name":"l","rate":5,"per":"second","rate_unit":"mbytes","burst":5,"burst_unit":"mbytes"}
+        {"name":"size","size":5}
+        {"name":"intervals","size":5}
+        {"name":"times","timeout":59,"gc-interval":59}
+        {"name":"elements","elem":[{"elem":{"val":"192.0.2.1","timeout":59}}]}
+        {"name":"f","hook":"ingress","prio":5}
+        {"ct count":{"val":5,"inv":true}}
+        {"quota":{"val":5,"val_unit":"mbytes","used":1,"used_unit":"mbytes"}}
+        {"limit":{"rate":1,"burst":5,"per":"second"}}
+        {"limit":{"rate":1,"burst":5,"per":"second","rate_unit":"mbytes","burst_unit":"mbytes"}}
+        {"log":{"group":5,"snaplen":5,"queue-threshold":5}}
+        {"synproxy":{"mss":4464,"wscale":44}}
+        {"mangle":{"key":{"meta":{"key":"mark"}},"value":{"numgen":{"mode":"inc","mod":5,"offset":5}}}}
+        {"mangle":{"key":{"meta":{"key":"mark"}},"value":{"jhash":{"mod":5,"seed":5,"offset":5,"expr":{"payload":{"protocol":"ip","field":"saddr"}}}}}}
+        {"match":{"op":"==","left":{"payload":{"protocol":"th","field":"dport"}},"right":5}}
+        {"match":{"op":"==","left":{"tcp option":{"name":"maxseg","field":"size"}},"right":5}}
+      '';
+    }
+    /*
+      nft's text keeps 8 bits of the index in a routing header's address,
+      so a wide one loads as another address. Its JSON parser rejects it,
+      and the text renderer refuses it.
+    */
+    {
+      name = "wide-address-index-wraps-in-text";
+      knownDifference = "docs/text-coverage.md";
+      ruleset.nftables = [
+        {
+          add.table = {
+            family = "ip6";
+            name = "t";
+          };
+        }
+      ];
+      inspect = ''
+        echo 'add chain ip6 t c { srh sid[257] ::1; }' > subject.nft
+        nft -f subject.nft
+        nft list chain ip6 t c | grep -o 'srh .*'
+      '';
+      misbehaviour = "srh sid[1] ::1\n";
+    }
+    /*
+      nftables 1.1.7's text takes a synproxy `wscale` of 0 to 14 only, in
+      the statement and the object, while its JSON parser loads up to 255
+      as written. 1.1.6's text loads it too. The text renderer refuses
+      more than 14.
+    */
+    {
+      name = "synproxy-wscale-above-14-fails-in-text";
+      knownDifference = "docs/text-coverage.md";
+      ruleset = ipTable;
+      subject.nftables = [
+        {
+          add.synproxy = {
+            family = "ip";
+            table = "t";
+            name = "json";
+            mss = 1460;
+            wscale = 255;
+          };
+        }
+      ];
+      inspect = ''
+        nft -j -f "$subject"
+        nft list synproxys | grep -o 'wscale [0-9]*'
+        for text in 'add synproxy ip t s { mss 1460; wscale 15; }' \
+          'add chain ip t c { synproxy mss 1460 wscale 15; }'; do
+          echo "$text" > subject.nft
+          status=0
+          nft -c -f subject.nft > subject.out 2>&1 || status=$?
+          echo "exit status $status"
+          grep -o 'Error: .*' subject.out || true
+        done
+      '';
+      misbehaviour = "wscale 255\nexit status 1\nError: wscale must be in range 0-14\nexit status 1\nError: wscale must be in range 0-14\n";
+      rejectedBefore = "1.1.7";
+      rejection = "wscale 255\nexit status 0\nexit status 0\n";
+    }
     (partialChainCase "chain-hook-without-type" { hook = "input"; })
     (partialChainCase "chain-type-without-hook" { type = "filter"; })
     (partialChainCase "chain-prio-without-hook" { prio = 0; })

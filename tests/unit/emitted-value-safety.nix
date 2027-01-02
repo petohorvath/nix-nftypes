@@ -492,11 +492,11 @@ let
     "testDecimalStringRendersAsInteger_${testName field}" = {
       expr = map (value: toText (rulesetWith value)) [
         "0"
-        "24"
+        "2"
       ];
       expected = map (value: toText (rulesetWith value)) [
         0
-        24
+        2
       ];
     };
   }) integerCases;

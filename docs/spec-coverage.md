@@ -227,6 +227,63 @@ accepts both values. The `statement-element-expires-dropped` and
 `element-zero-timeout-takes-default` cases of `integration-nft-misbehaviour`
 assert that nft still drops them.
 
+#### Integers wider than nft's fields
+
+nft reads an integer into 64 bits, or a C `int`, and assigns it to most fields
+without a check, so a larger value loads as its low bits and nft exits 0: a set
+`size` of 4294967297 loads as 1. It multiplies an amount by its unit, and
+seconds into milliseconds, in the same way. The schema takes only the range
+that loads as written, the same in nftables 1.1.6 and 1.1.7 (ADR 0010):
+
+| Field                                                                            | Range                                                       |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| chain and flowtable `prio`                                                       | -2147483648 to 2147483647                                   |
+| set, map, and meter `size`; ct count `val`; limit `burst`; log `snaplen`         | 0 to 4294967295                                             |
+| set and map `size` with the `interval` flag and a key that is no concatenation   | 0 to 2147483647                                             |
+| `numgen`, `jhash`, and `symhash`: `mod`; `offset` and `seed`                     | 1 to 4294967295; 0 to 4294967295                            |
+| raw payload `offset` and `len`; raw TCP option `len`                             | 0 to 4294967295                                             |
+| raw TCP option `offset`; log `group` and `queue-threshold`; synproxy `mss`       | 0 to 65535                                                  |
+| synproxy `wscale`; ct expectation `size`; DCCP option `type`                     | 0 to 255                                                    |
+| `rt0` header `offset`                                                            | 0 to 2, as nft has three `rt0` fields                       |
+| ct expectation `timeout`, in milliseconds                                        | 0 to 4294967295                                             |
+| set, map, and element `timeout`, and element `expires`, in seconds               | 0 to 18446744073709551; an element's input `timeout` from 1 |
+| set and map `gc-interval`, and each value of a ct timeout's `policy`, in seconds | 0 to 4294967                                                |
+| quota `val` and `used`, and a byte limit's `rate`                                | 18014398509481983 kbytes, 17592186044415 mbytes             |
+| a byte limit's `burst`                                                           | 4294967295 bytes, 4194303 kbytes, 4095 mbytes               |
+| tunnel `id`, VXLAN `gbp`, and ERSPAN `index`                                     | 0 to 4294967295                                             |
+| ERSPAN `hwid`                                                                    | 0 to 63, the 6 bits the kernel keeps                        |
+| GENEVE `class`; `opt-type`                                                       | 0 to 65535; 0 to 255                                        |
+| ports of a ct expectation and a tunnel                                           | 0 to 65535                                                  |
+| raw TCP option `base`; IPsec `spnum`; tunnel `tos` and `ttl`                     | 0 to 255                                                    |
+| prefix `len`                                                                     | 0 to 128                                                    |
+
+nft itself refuses some values within these ranges, such as a payload `len`
+above 512, and the kernel others, such as an element `timeout` above
+18446744073 seconds; both fail with an error. A ct timeout's seconds are
+multiplied by the kernel's tick rate in 32 bits, which wraps above 4294967 at
+1000 ticks a second. A kernel with fewer ticks keeps more, so Read-back takes up
+to 4294967295 there.
+
+The kernel doubles the `size` of a plain interval key's set in 32 bits, so
+2147483653 loads as 5. Read-back takes a larger one, as it does for a ct
+timeout.
+
+nft rejects a wide DCCP option `type` and IPsec `spnum` itself unless they
+exceed 32 bits, which its JSON parser drops first, and it rejects or crashes on
+most `rt0` offsets above 2, while 256 loads as 0.
+
+[`lib/integer-ranges.nix`](../lib/integer-ranges.nix) holds the ranges. An
+integer field that isn't listed, such as a handle or a counter's bytes, has 64
+bits in nft, which every Nix integer fits. The table covers fields, not integers
+written as expressions. The `wide-integers-truncated` case of
+`integration-nft-misbehaviour` asserts that nft still truncates a field of each
+width, and each product and time.
+
+nft lists some 32-bit fields as signed, so it lists a value above 2147483647 as
+a negative number, which the schema rejects in Read-back: a set or meter `size`,
+a ct count `val`, the `mod` of `numgen`, `jhash`, and `symhash`, the `offset` of
+`numgen`, and a tunnel's `id`, `gbp`, and ERSPAN `index`.
+
 #### Resets before another command
 
 In one batch, nft runs a `reset` of a counter, quota, set, map, or rule only

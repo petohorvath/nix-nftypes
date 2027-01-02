@@ -156,7 +156,7 @@ let
       # nft resolves a flowtable's symbol as netdev's, so it keeps an int.
       testFlowtableSymbolicPriorityRejected = {
         expr = prepare "flowtable" (bodies.flowtable // { prio = "filter"; });
-        expectedError.msg = "dsl\\.flowtable\\.prio' is not of type `signed integer'";
+        expectedError.msg = "dsl\\.flowtable\\.prio' is not of type `integer between";
       };
     };
 

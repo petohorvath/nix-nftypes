@@ -6,7 +6,7 @@
 }:
 
 # Regression coverage for the chain/flowtable priority injection
-# class. The schema types `prio` as `nullOr int`, but the text
+# class. The schema types `prio` as an integer, but the text
 # renderer's `primitives.priority` used to accept strings too —
 # emitting them bare into the `priority <X>` clause. A raw attrset
 # bypassing the schema could pass a string like

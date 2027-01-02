@@ -91,7 +91,10 @@ lib.listToAttrs (
       "set-flag-loads-as-assignment-in-text"
       "statement-element-expires-dropped"
       "statement-fields-ignored-on-json"
+      "synproxy-wscale-above-14-fails-in-text"
       "tunnel-dport-loads-as-sport"
+      "wide-address-index-wraps-in-text"
+      "wide-integers-truncated"
     ];
   };
 }

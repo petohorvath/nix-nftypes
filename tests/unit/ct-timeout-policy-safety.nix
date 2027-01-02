@@ -7,7 +7,7 @@
 
 # Regression coverage for the ct-timeout policy-key injection class.
 # `ctTimeout` named objects carry `policy` typed `attrsOf
-# ints.unsigned`, so keys are arbitrary user strings. The renderer
+# <integer>`, so keys are arbitrary user strings. The renderer
 # emitted them bare into `policy = { <k>: <v>, … }`; a key carrying
 # `…}\nadd chain inet fw pwned { … }` closed the clause early and
 # dropped a fresh `add chain` into the rendered text, accepted by

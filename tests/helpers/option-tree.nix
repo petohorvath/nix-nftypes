@@ -479,4 +479,20 @@ in
   # Whether a field's integer type is a `types.ints.between` range.
   isRange = { option, ... }: (integerBounds option.type).between or false;
 
+  # Whether a field's type is an integer without a highest value.
+  isUnbounded =
+    { option, ... }:
+    let
+      hasNoHighest =
+        type:
+        if type.name == "nullOr" || type.name == "attrsOf" then
+          hasNoHighest type.nestedTypes.elemType
+        else
+          builtins.elem type.name [
+            "int"
+            "positiveInt"
+            "unsignedInt"
+          ];
+    in
+    hasNoHighest option.type;
 }

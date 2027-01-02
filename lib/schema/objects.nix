@@ -16,7 +16,13 @@ let
     withInvariant
     wrap
     ;
-  inherit (primitives) listOrSingleton;
+  inherit (primitives)
+    highestIntervalSize
+    integerTypes
+    limitFits
+    limitFitsDescription
+    listOrSingleton
+    ;
   inherit (primitives.types)
     byteUnit
     chainPolicy
@@ -207,17 +213,17 @@ let
       description = "initial elements";
     };
     timeout = mkOption {
-      type = types.nullOr types.ints.unsigned;
+      type = types.nullOr integerTypes.setTimeout;
       default = null;
       description = "element timeout in seconds";
     };
     "gc-interval" = mkOption {
-      type = types.nullOr types.ints.unsigned;
+      type = types.nullOr integerTypes.setGcInterval;
       default = null;
       description = "GC interval in seconds";
     };
     size = mkOption {
-      type = types.nullOr types.ints.unsigned;
+      type = types.nullOr integerTypes.setSize;
       default = null;
       description = "maximum number of elements";
     };
@@ -234,6 +240,19 @@ let
       '';
     };
   };
+
+  # Whether the kernel keeps an input set's or map's `size`. A concatenated
+  # key is a list of datatypes, or the typeof of a concatenation.
+  intervalSizeFits =
+    body:
+    let
+      isConcatenated = builtins.isList body.type || (body.type.typeof or null) ? concat;
+    in
+    (body.size or null) == null
+    || body.size <= highestIntervalSize
+    || !(builtins.elem "interval" (lib.toList (body.flags or [ ])))
+    || isConcatenated;
+  intervalSizeDescription = "size at most ${toString highestIntervalSize} for an interval key that is no concatenation";
 
   # A verdict map's elements map each key to a verdict.
   verdictMap = {
@@ -275,7 +294,7 @@ let
       description = "unit of rate; defaults to packets";
     };
     burst = mkOption {
-      type = types.nullOr types.ints.unsigned;
+      type = types.nullOr integerTypes.limitBurst;
       default = null;
       description = "burst value; defaults to 0";
     };
@@ -296,11 +315,11 @@ let
 
   synproxyOptions = commonObjectOptions // {
     mss = mkOption {
-      type = types.ints.unsigned;
+      type = integerTypes.synproxyMss;
       description = "maximum segment size";
     };
     wscale = mkOption {
-      type = types.ints.unsigned;
+      type = integerTypes.synproxyWscale;
       description = "window scale";
     };
     flags = mkOption {
@@ -316,7 +335,7 @@ let
       description = "hook point";
     };
     prio = mkOption {
-      type = types.int;
+      type = integerTypes.priority;
       description = "priority";
     };
     dev = mkOption {
@@ -326,6 +345,30 @@ let
       description = "bound interface(s)";
     };
   };
+
+  # A ct timeout's options, its policy's seconds of the type `seconds`.
+  ctTimeoutOptions =
+    seconds:
+    commonObjectOptions
+    // {
+      protocol = mkOption {
+        type = types.nullOr tcpUdpProtocol;
+        default = null;
+        description = "layer-4 protocol (tcp/udp)";
+      };
+      l3proto = mkOption {
+        type = types.nullOr ctL3Protocol;
+        default = null;
+        description = "layer-3 protocol";
+      };
+      policy = mkOption {
+        type = types.nullOr (types.attrsOf seconds);
+        default = null;
+        description = ''
+          connection-state → timeout-seconds (e.g. { established = 300; })
+        '';
+      };
+    };
 
   ruleOptions =
     ruleContainerOptions
@@ -454,7 +497,7 @@ let
             description = "hook point (with type and prio)";
           };
           prio = mkOption {
-            type = types.nullOr types.int;
+            type = types.nullOr integerTypes.priority;
             default = null;
             description = "priority (with type and hook)";
           };
@@ -529,11 +572,14 @@ let
     };
 
     setBody = inputBody "set" {
+      invariant = intervalSizeFits;
+      description = "set body with a ${intervalSizeDescription}";
       options = setMapCommonOptions;
     };
 
     mapBody = inputBody "map" {
-      inherit (verdictMap) invariant description;
+      invariant = body: verdictMap.invariant body && intervalSizeFits body;
+      description = "${verdictMap.description}, with a ${intervalSizeDescription}";
       options = mapOptions;
     };
 
@@ -691,7 +737,7 @@ let
     ctCountBody = inputBody "ct count" {
       options = commonObjectOptions // {
         val = mkOption {
-          type = types.ints.unsigned;
+          type = integerTypes.ctCount;
           description = "connection count threshold";
         };
         inv = mkOption {
@@ -725,31 +771,15 @@ let
     };
 
     limitBody = inputBody "limit" {
+      invariant = limitFits;
+      description = "limit body ${limitFitsDescription}";
       options = limitOptions;
     };
 
     # ct timeout object: parser_json.c:3811-3833 — all fields optional on
     # the JSON path.
     ctTimeoutBody = inputBody "ct timeout" {
-      options = commonObjectOptions // {
-        protocol = mkOption {
-          type = types.nullOr tcpUdpProtocol;
-          default = null;
-          description = "layer-4 protocol (tcp/udp)";
-        };
-        l3proto = mkOption {
-          type = types.nullOr ctL3Protocol;
-          default = null;
-          description = "layer-3 protocol";
-        };
-        policy = mkOption {
-          type = types.nullOr (types.attrsOf types.ints.unsigned);
-          default = null;
-          description = ''
-            connection-state → timeout-seconds (e.g. { established = 300; })
-          '';
-        };
-      };
+      options = ctTimeoutOptions integerTypes.ctTimeoutSeconds;
     };
 
     # ct expectation object: parser_json.c:3835-3860 — all fields optional
@@ -774,12 +804,12 @@ let
           description = "destination port of expected connection";
         };
         timeout = mkOption {
-          type = types.nullOr types.ints.unsigned;
+          type = types.nullOr integerTypes.ctExpectationTimeout;
           default = null;
           description = "expectation lifetime in milliseconds";
         };
         size = mkOption {
-          type = types.nullOr types.ints.unsigned;
+          type = types.nullOr integerTypes.ctExpectationSize;
           default = null;
           description = "maximum concurrent expectations";
         };
@@ -824,7 +854,7 @@ let
       requireKeys = [ "gbp" ];
       forbidKeys = [ "version" ];
       options.gbp = mkOption {
-        type = types.ints.unsigned;
+        type = integerTypes.vxlanGbp;
         description = "VXLAN group-based policy ID";
       };
     };
@@ -838,7 +868,7 @@ let
           description = "ERSPAN version (1)";
         };
         index = mkOption {
-          type = types.ints.unsigned;
+          type = integerTypes.erspanIndex;
           description = "ERSPAN index";
         };
       };
@@ -857,7 +887,7 @@ let
           description = "capture direction";
         };
         hwid = mkOption {
-          type = types.ints.unsigned;
+          type = integerTypes.erspanHardwareId;
           description = "hardware ID";
         };
       };
@@ -867,11 +897,11 @@ let
     tunnelGeneveOptionBody = submodule {
       options = {
         class = mkOption {
-          type = types.ints.unsigned;
+          type = integerTypes.geneveClass;
           description = "Geneve option class";
         };
         "opt-type" = mkOption {
-          type = types.ints.unsigned;
+          type = integerTypes.geneveOptionType;
           description = "Geneve option type";
         };
         data = mkOption {
@@ -891,7 +921,7 @@ let
     tunnelBody = submodule {
       options = commonObjectOptions // {
         id = mkOption {
-          type = types.nullOr types.ints.unsigned;
+          type = types.nullOr integerTypes.tunnelId;
           default = null;
           description = "tunnel id";
         };
@@ -926,12 +956,12 @@ let
           description = "destination port";
         };
         ttl = mkOption {
-          type = types.nullOr (types.ints.between 0 255);
+          type = types.nullOr integerTypes.tunnelTtl;
           default = null;
           description = "IP TTL";
         };
         tos = mkOption {
-          type = types.nullOr (types.ints.between 0 255);
+          type = types.nullOr integerTypes.tunnelTos;
           default = null;
           description = "IP TOS";
         };
@@ -998,6 +1028,11 @@ let
     )
     // {
       chain = listedBody chainPlacementDescription addObjectBodies.chain;
+      # A kernel with fewer than 1000 ticks a second keeps, and lists,
+      # more seconds than input takes.
+      "ct timeout" = listedBody null (
+        inputBody "ct timeout" { options = ctTimeoutOptions integerTypes.ctTimeoutListedSeconds; }
+      );
       inherit (addObjectBodies) element;
     };
 

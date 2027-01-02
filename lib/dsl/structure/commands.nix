@@ -29,7 +29,7 @@
   Every constructor runs the renamed body through the matching schema
   submodule before wrapping it in a command tag, so a type-mismatched
   field throws at eval time naming the verb, kind, and field
-  (e.g. `dsl.create.chain.prio' is not of type `null or signed integer'`).
+  (e.g. `dsl.create.chain.prio' is not of type `null or integer between …'`).
 */
 {
   compatibility,

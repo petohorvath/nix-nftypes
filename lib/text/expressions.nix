@@ -700,7 +700,7 @@ let
       indexed = if builtins.isString field then builtins.match "(addr|sid)\\[([0-9]+)]" field else null;
     in
     if indexed != null then
-      "${builtins.elemAt indexed 0}[${safeInteger "exthdr field" (builtins.elemAt indexed 1)}]"
+      "${builtins.elemAt indexed 0}[${primitives.addressIndex "exthdr field" (builtins.elemAt indexed 1)}]"
     else
       renderHeaderField "exthdr field" field;
 

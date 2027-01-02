@@ -25,7 +25,7 @@ let
   inherit (import ../word-list.nix { inherit lib; }) conjoin;
   inherit (import ../range-string.nix { }) isRangeString;
   inherit (import ./expression-keys.nix { inherit lib; }) ctDirKeys ctKeysNeedingDir;
-  inherit (primitives) listOrSingleton;
+  inherit (primitives) integerTypes listOrSingleton;
   inherit (primitives.types)
     comment
     ctDirection
@@ -53,8 +53,8 @@ let
 
   # An element's `timeout` as input: nft takes 0 as unset, so the element
   # would get the set's default.
-  elemInputTimeout = types.ints.positive // {
-    description = "positive integer of seconds; nft takes 0 as unset and applies the set's default timeout";
+  elemInputTimeout = integerTypes.elementInputTimeout // {
+    description = "positive integer of at most ${toString (lib.last (import ../integer-ranges.nix).fields.elementInputTimeout)} seconds; nft takes 0 as unset and applies the set's default timeout";
   };
 
   /*
@@ -132,11 +132,11 @@ let
             description = "payload base reference";
           };
           offset = mkOption {
-            type = types.ints.unsigned;
+            type = integerTypes.payloadOffset;
             description = "bit offset from base";
           };
           len = mkOption {
-            type = types.ints.unsigned;
+            type = integerTypes.payloadLength;
             description = "bit length";
           };
         };
@@ -202,7 +202,7 @@ let
             description = "field inside header; omit for existence check";
           };
           offset = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.rt0Offset;
             default = null;
             description = "number added to an rt0 field's index";
           };
@@ -223,15 +223,15 @@ let
         ];
         options = {
           base = mkOption {
-            type = types.ints.between 0 255;
+            type = integerTypes.tcpOptionKind;
             description = "TCP option kind (0-255)";
           };
           offset = mkOption {
-            type = types.ints.unsigned;
+            type = integerTypes.tcpOptionOffset;
             description = "bit offset within the option";
           };
           len = mkOption {
-            type = types.ints.unsigned;
+            type = integerTypes.tcpOptionLength;
             description = "bit length";
           };
         };
@@ -286,7 +286,7 @@ let
 
       dccpOptionBody = submodule {
         options.type = mkOption {
-          type = types.ints.unsigned;
+          type = integerTypes.dccpOptionType;
           description = "DCCP option type number";
         };
       };
@@ -345,11 +345,11 @@ let
             description = "number generator mode";
           };
           mod = mkOption {
-            type = types.ints.positive;
+            type = integerTypes.modulus;
             description = "modulus";
           };
           offset = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.generatorOffset;
             default = null;
             description = "offset added to result; defaults to 0";
           };
@@ -359,11 +359,11 @@ let
       jhashBody = submodule {
         options = {
           mod = mkOption {
-            type = types.ints.positive;
+            type = integerTypes.modulus;
             description = "modulus";
           };
           offset = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.generatorOffset;
             default = null;
             description = "offset; defaults to 0";
           };
@@ -372,7 +372,7 @@ let
             description = "expression to hash";
           };
           seed = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.hashSeed;
             default = null;
             description = "hash seed; defaults to 0";
           };
@@ -382,11 +382,11 @@ let
       symhashBody = submodule {
         options = {
           mod = mkOption {
-            type = types.ints.positive;
+            type = integerTypes.modulus;
             description = "modulus";
           };
           offset = mkOption {
-            type = types.nullOr types.ints.unsigned;
+            type = types.nullOr integerTypes.generatorOffset;
             default = null;
             description = "offset; defaults to 0";
           };
@@ -451,7 +451,7 @@ let
             description = "policy direction (in/out); required";
           };
           spnum = mkOption {
-            type = types.nullOr (types.ints.between 0 255);
+            type = types.nullOr integerTypes.ipsecSpnum;
             default = null;
             description = "SA index (0-255)";
           };
@@ -475,12 +475,12 @@ let
           description = "element value";
         };
         timeout = mkOption {
-          type = types.nullOr types.ints.unsigned;
+          type = types.nullOr integerTypes.elementSeconds;
           default = null;
           description = "element timeout in seconds";
         };
         expires = mkOption {
-          type = types.nullOr types.ints.unsigned;
+          type = types.nullOr integerTypes.elementSeconds;
           default = null;
           description = "remaining time in seconds";
         };
