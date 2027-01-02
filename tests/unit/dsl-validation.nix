@@ -347,6 +347,12 @@ let
     };
   })
   // {
+    ltMaskedMetaHour = {
+      value = dsl.lt (dsl.expr.bitAnd dsl.fields.meta.hour 255) "08:00";
+      msg = "^nix-nftypes: dsl\\.lt: the left side reads `meta hour`.*bare `meta hour`";
+    };
+  }
+  // {
     treeSetGcIntervalJsonSpelling = {
       value = dsl.ruleset [
         (dsl.table "inet" "t" {

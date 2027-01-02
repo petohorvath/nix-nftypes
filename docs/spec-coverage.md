@@ -239,16 +239,17 @@ masked left side, a set, a singleton set, and a range.
 
 nft subtracts the host's UTC offset from an hour such as `"08:00"`, modulo one
 day, since the kernel compares seconds of the UTC day. In nftables 1.1.6 and
-1.1.7 it corrects a wrap past midnight only for a range. So `meta hour < "08:00"`
-loads as 00:00 to 07:00 UTC at UTC+1, which is local 01:00 to 08:00, and as
-00:00 to 13:00 UTC at UTC-5, which is local 19:00 to 08:00. `nft list` converts
-the hour back, so the listing shows the hour as written.
-`types.statementBodies.matchBody` rejects `<`, `>`, `<=`, and `>=` on
+1.1.7 it corrects a wrap past midnight only for a range on bare `meta hour`. So
+`meta hour < "08:00"` loads as 00:00 to 07:00 UTC at UTC+1, which is local
+01:00 to 08:00, and as 00:00 to 13:00 UTC at UTC-5, which is local 19:00 to
+08:00. `nft list` converts the hour back, so the listing shows the hour as
+written. `types.statementBodies.matchBody` rejects `<`, `>`, `<=`, and `>=` on
 `meta hour` and on an `&`, `|`, or `^` of it, and the DSL's `lt`, `gt`, `le`,
-and `ge` throw. A number of seconds, which nft doesn't convert, is rejected too.
-`eq` or `ne` with a range is the form to write, such as
-`"00:00"-"07:59:59"`. A listed rule accepts the ordering comparison, because nft
-lists it. The `ordered-meta-hour-wraps-at-utc-midnight` case of
+and `ge` throw. A number, which nft loads unconverted as seconds of the UTC
+day, is rejected too. `eq` or `ne` of bare `meta hour` with a range is the form
+to write, such as `"00:00"-"07:59:59"`; where nft corrects the wrap, `eq`
+leaves out the two end seconds. A listed rule accepts the ordering comparison,
+because nft lists it. The `ordered-meta-hour-wraps-at-utc-midnight` case of
 `integration-nft-misbehaviour` loads the four operators at UTC+1 and UTC-5 and
 asserts that nft still doesn't correct the wrap.
 

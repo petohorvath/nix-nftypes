@@ -1105,7 +1105,8 @@ in
       hours than it says. The case loads `subject` at UTC+1 and at UTC-5
       (POSIX zones, which need no zone files) and lists it in UTC: local
       `< "08:00"` at UTC+1 is 23:00 to 07:00, and nft loads 00:00 to
-      07:00. The last rule is the range that replaces that comparison.
+      07:00. The last rule is the range to write instead, which nft
+      corrects, less its two end seconds where it wraps.
     */
     {
       name = "ordered-meta-hour-wraps-at-utc-midnight";

@@ -5151,8 +5151,23 @@ textDriftTests
             };
           }
         ) orderingOperators;
+        listedMaskedRule = acceptsRuleset {
+          rule =
+            rule [
+              (match "<" {
+                "&" = [
+                  metaHour
+                  "01:04:15"
+                ];
+              } "08:00")
+            ]
+            // {
+              handle = 2;
+            };
+        };
       };
       expected = {
+        listedMaskedRule = true;
         ordered = [
           false
           false

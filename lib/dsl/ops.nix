@@ -60,7 +60,7 @@ let
         "the right side is a set, which makes the match a membership test; write `${member}`, which takes a list, a set expression, or a named set's \"@name\""
     else if member == null && comparesHour left then
       location.fail (location.builder [ name ])
-        "the left side reads `meta hour`, which nft converts to UTC without correcting the wrap past midnight, so the match covers other hours on a host outside UTC; compare a range with `eq`, whose wrap nft corrects, as in `eq fields.meta.hour (expr.range \"00:00\" \"07:59:59\")`"
+        "the left side reads `meta hour`, which nft converts to UTC without correcting the wrap past midnight, so the match covers other hours on a host outside UTC; compare bare `meta hour` with a range, whose wrap nft corrects, using `eq`, as in `eq fields.meta.hour (expr.range \"00:00\" \"07:59:59\")`"
     else
       mkMatch name op left right;
 

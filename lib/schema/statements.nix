@@ -67,10 +67,14 @@ let
     "tunnel"
   ];
 
-  binaryOperatorTags = [
+  # The operators that keep the datatype of their first operand.
+  bitwiseTags = [
     "|"
     "^"
     "&"
+  ];
+
+  binaryOperatorTags = bitwiseTags ++ [
     "<<"
     ">>"
   ];
@@ -172,11 +176,9 @@ let
   # `meta hour` range as a range match.
   isMetaHourRange = left: right: isMetaHour left && tagOf right == "range";
 
-  /*
-    Whether nft reads a value compared with `v` as an hour: `v` is `meta
-    hour`, or an `&`, `|`, or `^` on it, which keeps the datatype of its
-    first operand. A shift yields an integer.
-  */
+  # Whether nft reads a value compared with `v` as an hour: `v` is `meta
+  # hour`, or an `&`, `|`, or `^` on it, which keeps the datatype of its
+  # first operand. A shift yields an integer.
   comparesHour =
     v:
     let
@@ -185,11 +187,7 @@ let
     in
     isMetaHour v
     || (
-      builtins.elem tag [
-        "&"
-        "|"
-        "^"
-      ]
+      builtins.elem tag bitwiseTags
       && builtins.isList body
       && body != [ ]
       && comparesHour (builtins.head body)
@@ -206,13 +204,7 @@ let
     in
     if isBitmaskKey v then
       1
-    else if
-      builtins.elem tag [
-        "&"
-        "|"
-        "^"
-      ]
-    then
+    else if builtins.elem tag bitwiseTags then
       lib.foldl' (count: operand: count + countBitmaskKeys operand) 0 (lib.toList v.${tag})
     else
       0;
@@ -243,12 +235,14 @@ let
     || (!(isRangeOrPrefix right) && (isBitmaskKey left || (readBack && countBitmaskKeys left >= 2)));
 
   /*
-    Whether a match with `op` compares hours in order. nft subtracts the
-    host's UTC offset from a clock time, modulo one day (`hour_type_parse`
-    in src/meta.c), and corrects the wrap past midnight only for a range
-    (src/evaluate.c). So at UTC+1 `meta hour < "08:00"` loads as 00:00 to
-    07:00 UTC, which leaves out the hour from local midnight (a Known
-    difference, ADR 0010). nft lists such a match, so Read-back takes it.
+    Whether a match with `op` compares hours in order. nft subtracts the host's
+    UTC offset from a clock time, modulo one day (`hour_type_parse` in
+    src/meta.c), and corrects the wrap past midnight only for a range on
+    bare `meta hour` (src/evaluate.c). So at UTC+1 `meta hour < "08:00"`
+    loads as 00:00 to 07:00 UTC, which leaves out the hour from local
+    midnight (a Known difference, ADR 0010). A number of seconds loads as
+    seconds of the UTC day, which is no hour of the host's either. nft
+    lists such a match, so Read-back takes it.
   */
   isOrderedHourMatch =
     op: left:
