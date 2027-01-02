@@ -587,7 +587,7 @@ The builders' own checks carry the prefix. A body that isn't an attribute set
 throws, such as
 `nix-nftypes: dsl.log: expected an attribute set of fields, got a string`, and
 so does a body the schema rejects as a whole, such as
-``nix-nftypes: dsl.snat: not of type `snat/dnat body with addr or port'.``.
+``nix-nftypes: dsl.tproxy: not of type `tproxy body with addr or port'.``.
 
 The statement tags named `set`, `map`, and `reset` would collide with the
 `expr.set` and `expr.map` constructors and the `reset.<kind>` command builders,

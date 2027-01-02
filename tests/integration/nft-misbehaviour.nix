@@ -80,6 +80,7 @@ lib.listToAttrs (
       "list-tunnel-aborts"
       "listed-meter-rejected-on-json"
       "match-right-element-aborts"
+      "nat-interval-concat-loads-port-as-address"
       "number-reference-loads-as-name"
       "ordered-meta-hour-wraps-at-utc-midnight"
       "payload-l4proto-loads-header-field"

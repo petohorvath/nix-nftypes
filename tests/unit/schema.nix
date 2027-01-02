@@ -3854,6 +3854,92 @@ textDriftTests
     expected = "{\"dnat\":{\"addr\":{\"prefix\":{\"addr\":\"10.0.0.0\",\"len\":24}},\"type_flags\":[\"interval\",\"prefix\"]}}";
   };
 
+  # nft reads `interval` beside a concatenation as an address range whose
+  # end is the port, so an input body takes it only where no concatenation
+  # shows. A map named by reference doesn't show its data.
+  testNatIntervalRejectedOnConcatenation =
+    let
+      accepts =
+        body:
+        helpers.validates nftlib.types.statement { snat = body; }
+        && helpers.validates nftlib.types.statement { dnat = body; };
+      pair.concat = [
+        "192.168.2.3"
+        80
+      ];
+      rangePair.concat = [
+        {
+          range = [
+            "192.168.2.3"
+            "192.168.2.9"
+          ];
+        }
+        80
+      ];
+      lookup = data: {
+        map = {
+          key.payload = {
+            protocol = "ip";
+            field = "saddr";
+          };
+          inherit data;
+        };
+      };
+      mapTo =
+        value:
+        lookup {
+          set = [
+            [
+              "10.141.11.4"
+              value
+            ]
+          ];
+        };
+      withFlags = type_flags: addr: {
+        family = "ip";
+        inherit addr type_flags;
+      };
+      both = [
+        "concat"
+        "interval"
+      ];
+    in
+    {
+      expr = {
+        bothOnMap = accepts (withFlags both (mapTo pair));
+        bothReversed = accepts (withFlags (lib.reverseList both) (mapTo pair));
+        bothOnRangeMap = accepts (withFlags both (mapTo rangePair));
+        bothOnNamedMap = accepts (withFlags both (lookup "@m"));
+        bothOnPlainConcat = accepts (withFlags both pair);
+        intervalOnConcatMap = accepts (withFlags "interval" (mapTo pair));
+        intervalListOnConcatMap = accepts (withFlags [ "interval" ] (mapTo pair));
+        concatOnMap = accepts (withFlags "concat" (mapTo pair));
+        concatOnRangeMap = accepts (withFlags "concat" (mapTo rangePair));
+        noFlagsOnMap = accepts {
+          family = "ip";
+          addr = mapTo pair;
+        };
+        intervalOnAddressMap = accepts (withFlags "interval" (mapTo "192.168.2.3"));
+        intervalOnNamedMap = accepts (withFlags "interval" (lookup "@m"));
+        intervalOnAddress = accepts (withFlags "interval" "192.168.2.3");
+      };
+      expected = {
+        bothOnMap = false;
+        bothReversed = false;
+        bothOnRangeMap = false;
+        bothOnNamedMap = false;
+        bothOnPlainConcat = false;
+        intervalOnConcatMap = false;
+        intervalListOnConcatMap = false;
+        concatOnMap = true;
+        concatOnRangeMap = true;
+        noFlagsOnMap = true;
+        intervalOnAddressMap = true;
+        intervalOnNamedMap = true;
+        intervalOnAddress = true;
+      };
+    };
+
   # ip option expression (parser_json.c:822)
   testIpOptionExpr = {
     expr = roundtrip nftlib.types.expression {

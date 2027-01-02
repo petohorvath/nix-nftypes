@@ -2895,8 +2895,9 @@ in
     expectedError.msg = helpers.refusals.noTextSpelling "nat flags";
   };
 
-  # `concat` is `<family> addr . port to`; `interval` nft's evaluation
-  # derives from the map, in text as in JSON.
+  # `concat` is `<family> addr . port to`; `interval` has no text
+  # spelling, as nft derives it from the map's ranges. The schema rejects
+  # the two together, so only a raw attrset holds them.
   testSnatConcatAndInterval = {
     expr = ruleIn "ip" [
       {

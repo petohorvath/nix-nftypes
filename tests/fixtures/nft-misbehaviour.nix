@@ -1963,5 +1963,106 @@ in
         {"reset":{"tcp option":{"name":"sack"}}}
       '';
     }
+    /*
+      nft derives `interval` from a map's ranges. Given beside `concat`, or
+      on a map to `addr . port` pairs, where nft adds `concat` itself, it
+      is kept even without a range: src/netlink_linearize.c then loads the
+      port's register as the end of an address range, and translates no
+      port. The plain `concat` address shows it in the listing; nft can't
+      list a map loaded so, and prints the rule without its dnat.
+    */
+    {
+      name = "nat-interval-concat-loads-port-as-address";
+      knownDifference = "docs/spec-coverage.md";
+      ruleset.nftables =
+        let
+          dnatRule = body: {
+            add.rule = {
+              family = "ip";
+              table = "t";
+              chain = "c";
+              expr = [
+                {
+                  match = {
+                    op = "==";
+                    left.meta.key = "l4proto";
+                    right = "tcp";
+                  };
+                }
+                {
+                  dnat = {
+                    family = "ip";
+                  }
+                  // body;
+                }
+              ];
+            };
+          };
+          pair.concat = [
+            "192.168.2.3"
+            80
+          ];
+          pairMap.map = {
+            key.payload = {
+              protocol = "ip";
+              field = "daddr";
+            };
+            data.set = [
+              [
+                "10.141.11.4"
+                pair
+              ]
+            ];
+          };
+          both = [
+            "concat"
+            "interval"
+          ];
+        in
+        [
+          {
+            add.table = {
+              family = "ip";
+              name = "t";
+            };
+          }
+          {
+            add.chain = {
+              family = "ip";
+              table = "t";
+              name = "c";
+              type = "nat";
+              hook = "prerouting";
+              prio = -100;
+            };
+          }
+          (dnatRule {
+            addr = pair;
+            type_flags = "concat";
+          })
+          (dnatRule {
+            addr = pair;
+            type_flags = both;
+          })
+          (dnatRule {
+            addr = pairMap;
+            type_flags = both;
+          })
+          (dnatRule {
+            addr = pairMap;
+            type_flags = "interval";
+          })
+        ];
+      inspect = ''
+        nft -j list chain ip t c 2>/dev/null \
+          | jq -c '.nftables[] | select(.rule) | .rule.expr[1:]'
+      '';
+      misbehaviour = ''
+        [{"dnat":{"addr":"192.168.2.3","port":80}}]
+        [{"dnat":{"addr":{"range":["192.168.2.3","0.0.0.80"]}}}]
+        []
+        []
+      '';
+    }
   ];
 }

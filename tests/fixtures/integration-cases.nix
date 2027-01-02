@@ -2607,6 +2607,22 @@ rec {
                 typeFlags = "concat";
                 flags = [ "persistent" ];
               })
+              # nft derives `interval` from the ranges.
+              (dsl.snat {
+                family = "ip";
+                addr = dsl.expr.map ip.saddr (
+                  dsl.expr.set [
+                    [
+                      "192.0.2.3"
+                      (dsl.expr.concat [
+                        (dsl.expr.range "10.0.6.1" "10.0.6.9")
+                        (dsl.expr.range 80 90)
+                      ])
+                    ]
+                  ]
+                );
+                typeFlags = "concat";
+              })
               (dsl.snat {
                 family = "ip";
                 addr = dsl.expr.map ip.saddr (

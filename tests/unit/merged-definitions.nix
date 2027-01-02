@@ -146,6 +146,24 @@ in
     };
   };
 
+  testNatIntervalBesideConcatFromTwoModulesThrows = {
+    expr = merge types.statementBodies.natBody [
+      {
+        family = "ip";
+        addr.concat = [
+          "192.0.2.1"
+          80
+        ];
+        type_flags = [ "concat" ];
+      }
+      { type_flags = [ "interval" ]; }
+    ];
+    expectedError = {
+      type = "ThrownError";
+      msg = "no `interval` type flag for a concatenation";
+    };
+  };
+
   testInMatchNonBitmaskFromTwoModulesThrows = {
     expr = merge types.statementBodies.matchBody [
       {

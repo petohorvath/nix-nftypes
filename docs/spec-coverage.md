@@ -370,6 +370,23 @@ and of an existence check, in nftables 1.1.6 and 1.1.7, and the schema rejects
 it there. The `exthdr-offset-ignored` case of `integration-nft-misbehaviour`
 asserts that nft still ignores it.
 
+#### NAT `interval` on a concatenation
+
+nft's JSON parser takes the `interval` type flag of an `snat` or `dnat` as
+given, and its evaluation sets the flag itself when the data of an address map
+holds a range. For an address concatenated with a port, such as
+`192.168.2.3 . 80`, nftables 1.1.6 and 1.1.7 keep a given `interval` even where
+there is no range. An IPv4 rule then loads with the port as the end of an
+address range: it sends traffic to unrelated addresses, and translates no port.
+nft lists `dnat to 192.168.2.3:80` loaded so as `dnat to 192.168.2.3-0.0.0.80`.
+An IPv6 rule fails to load. The same happens without the `concat` flag on a map
+to such pairs, since nft sets `concat` there itself.
+`types.statementBodies.natBody` rejects `interval` beside `concat`, and on an
+anonymous map to concatenations, ranges or not. Leaving the flag out loads the
+ranges too, and Read-back never lists it. The
+`nat-interval-concat-loads-port-as-address` case of
+`integration-nft-misbehaviour` asserts that nft still loads the port so.
+
 ### 2. Schema intentionally more permissive
 
 Some parser conditions depend on large lookup tables or relationships between
@@ -393,6 +410,10 @@ fields. The schema checks useful local types but leaves the final condition to
   ``specify `dnat ip' or 'dnat ip6' in inet table to disambiguate``. A port
   alone needs none. The schema would have to follow the protocol context
   through the rule, so it leaves the condition to `nft`;
+- `interval` without `concat` on a map named by reference, as `"@m"`, misloads
+  (IPv4) or fails (IPv6) when the map's data is a concatenation without a
+  range, and is harmless on any other map. The statement doesn't show the map's type, so the schema
+  takes it; leave the flag out;
 - tunnel `type` and its nested tunnel-parameter body are typed independently,
   so agreement between them remains a parser check;
 - some NAT, reject, and object-field combinations are meaningful only in

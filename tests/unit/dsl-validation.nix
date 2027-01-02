@@ -3419,12 +3419,26 @@ in
   # neither an address nor a port, so the builders need one of them.
   testSnatWithoutAddrOrPortThrows = {
     expr = force (dsl.snat { family = "ip"; });
-    expectedError.msg = "nix-nftypes: dsl\\.snat: not of type `snat/dnat body with addr or port'";
+    expectedError.msg = "nix-nftypes: dsl\\.snat: not of type `snat/dnat body with addr or port, ";
   };
 
   testDnatWithoutAddrOrPortThrows = {
     expr = force (dsl.dnat { });
-    expectedError.msg = "nix-nftypes: dsl\\.dnat: not of type `snat/dnat body with addr or port'";
+    expectedError.msg = "nix-nftypes: dsl\\.dnat: not of type `snat/dnat body with addr or port, ";
+  };
+
+  testSnatIntervalBesideConcatThrows = {
+    expr = force (
+      dsl.snat {
+        family = "ip";
+        addr = dsl.expr.map dsl.fields.ip.saddr "@m";
+        typeFlags = [
+          "concat"
+          "interval"
+        ];
+      }
+    );
+    expectedError.msg = "nix-nftypes: dsl\\.snat: not of type `.*no `interval` type flag for a concatenation \\(leave it out: nft derives it";
   };
 
   testTproxyWithoutAddrOrPortThrows = {
