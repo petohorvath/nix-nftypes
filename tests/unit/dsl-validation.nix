@@ -2135,6 +2135,91 @@ let
       ];
       msg = "^nix-nftypes: dsl\\.table inet\\.fw: quotas\\.q\\.bytes: conflicting values 100 in dsl\\.ruleset child 0 and 200 in child 1$";
     };
+    # nft loads one of the two lifetimes without an error.
+    setElementTimeout = {
+      children = [
+        (dsl.table "inet" "fw" {
+          sets.s.elements = [
+            "10.0.0.2"
+            (dsl.expr.elem {
+              val = "10.0.0.1";
+              timeout = 60;
+            })
+          ];
+        })
+        (dsl.table "inet" "fw" { sets.s.elements = [ "10.0.0.1" ]; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\.elements: conflicting values \\{\"elem\":\\{\"timeout\":60,\"val\":\"10\\.0\\.0\\.1\"}} in dsl\\.ruleset child 0 and \"10\\.0\\.0\\.1\" in child 1$";
+    };
+    # The trees named are the two that disagree, whatever lies between.
+    setElementExpires = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.elements = null; })
+        (dsl.table "inet" "fw" {
+          sets.s.elements = dsl.expr.elem {
+            val = "10.0.0.1";
+            timeout = 60;
+          };
+        })
+        (dsl.table "inet" "fw" { sets.s.elements = [ "10.0.0.2" ]; })
+        (dsl.table "inet" "fw" {
+          sets.s.elements = [
+            (dsl.expr.elem {
+              val = "10.0.0.1";
+              timeout = 60;
+              expires = 30;
+            })
+          ];
+        })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\.elements: conflicting values \\{\"elem\":\\{\"timeout\":60,\"val\":\"10\\.0\\.0\\.1\"}} in dsl\\.ruleset child 1 and \\{\"elem\":\\{\"expires\":30,\"timeout\":60,\"val\":\"10\\.0\\.0\\.1\"}} in child 3$";
+    };
+    # A conflict on another field of the set comes first.
+    setTypeBeforeElementTimeout = {
+      children = [
+        (dsl.table "inet" "fw" {
+          sets.s = {
+            type = "ipv4_addr";
+            elements = [ "10.0.0.1" ];
+          };
+        })
+        (dsl.table "inet" "fw" {
+          sets.s = {
+            type = "ipv6_addr";
+            elements = dsl.expr.elem {
+              val = "10.0.0.1";
+              timeout = 60;
+            };
+          };
+        })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\.type: conflicting values ";
+    };
+    # A map's key carries the lifetime.
+    mapElementTimeout = {
+      children = [
+        (dsl.table "inet" "fw" {
+          maps.m.elements = [
+            [
+              "10.0.0.1"
+              1
+            ]
+          ];
+        })
+        (dsl.table "inet" "fw" {
+          maps.m.elements = [
+            [
+              (dsl.expr.elem {
+                val = "10.0.0.1";
+                timeout = 60;
+              })
+              1
+            ]
+          ];
+        })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: maps\\.m\\.elements: conflicting values \\[\"10\\.0\\.0\\.1\",1] in dsl\\.ruleset child 0 and \\[\\{\"elem\":\\{\"timeout\":60,\"val\":\"10\\.0\\.0\\.1\"}},1] in child 1$";
+    };
   };
 
   # Malformed inputs when several trees contribute to one table must still
@@ -2153,6 +2238,13 @@ let
         (dsl.table "inet" "fw" { chains = lib.mkIf true { }; })
       ];
       msg = "^nix-nftypes: dsl\\.table inet\\.fw: chains: got lib\\.mkIf,";
+    };
+    elementsMkIf = {
+      children = [
+        (dsl.table "inet" "fw" { sets.s.elements = [ "10.0.0.1" ]; })
+        (dsl.table "inet" "fw" { sets.s.elements = lib.mkIf true [ "10.0.0.1" ]; })
+      ];
+      msg = "^nix-nftypes: dsl\\.table inet\\.fw: sets\\.s\\.elements: got lib\\.mkIf,";
     };
     setsString = {
       children = [

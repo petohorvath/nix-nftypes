@@ -2800,6 +2800,120 @@ in
         ];
       };
 
+  # Only a different lifetime makes two elements of one key conflict. A
+  # null one is unset, and a comment is no lifetime.
+  testRulesetMergesElementsOfOneLifetime =
+    let
+      commented = {
+        elem = {
+          val = "established";
+          timeout = null;
+          comment = "a";
+        };
+      };
+    in
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "t" {
+          sets.s = {
+            type = "ct_state";
+            flags = "timeout";
+            elements = [ "established" ];
+          };
+        })
+        (dsl.table "inet" "t" {
+          sets.s.elements = [ commented ];
+        })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "t";
+              name = "s";
+              type = "ct_state";
+              flags = "timeout";
+              elem = [
+                "established"
+                {
+                  elem = {
+                    val = "established";
+                    comment = "a";
+                  };
+                }
+              ];
+            };
+          }
+        ];
+      };
+
+  # Elements compare as written, so an address and its /32 are two, and an
+  # element that one tree lists twice is not a conflict between trees.
+  testRulesetMergesElementsAsWritten =
+    let
+      timed = {
+        elem = {
+          val = "10.0.0.1";
+          timeout = 60;
+        };
+      };
+      hostPrefix.prefix = {
+        addr = "10.0.0.1";
+        len = 32;
+      };
+    in
+    pr
+      (dsl.ruleset [
+        (dsl.table "inet" "t" {
+          sets.s = {
+            type = "ipv4_addr";
+            flags = [
+              "interval"
+              "timeout"
+            ];
+            elements = [
+              "10.0.0.1"
+              timed
+            ];
+          };
+        })
+        (dsl.table "inet" "t" { sets.s.elements = [ hostPrefix ]; })
+      ])
+      {
+        nftables = [
+          {
+            add.table = {
+              family = "inet";
+              name = "t";
+            };
+          }
+          {
+            add.set = {
+              family = "inet";
+              table = "t";
+              name = "s";
+              type = "ipv4_addr";
+              flags = [
+                "interval"
+                "timeout"
+              ];
+              elem = [
+                "10.0.0.1"
+                timed
+                hostPrefix
+              ];
+            };
+          }
+        ];
+      };
+
   # Merging Table trees of the same table: a rules-only tree before the
   # base chain's tree expands once with the base chain first, then rules.
   testRulesetMergesRulesOnlyBeforeBaseChain =
